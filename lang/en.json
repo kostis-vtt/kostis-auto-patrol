@@ -3,9 +3,9 @@
     "Patrol": "Patrol",
     "Tools": {
       "Planner": "Patrol planner",
-      "Floor": "Paint floor hints (click or drag; right-click erases)",
-      "Wall": "Paint wall hints (click or drag; right-click erases)",
-      "Erase": "Erase hints (click or drag)"
+      "Floor": "Paint floor hints",
+      "Wall": "Paint wall hints",
+      "Erase": "Erase hints"
     },
     "Undo": {
       "PaintFloor": "Paint floor hint",
@@ -74,6 +74,52 @@
       "NoHub": "Kostis's Auto-Patrol System needs the Kostis's Flying Paths module. Enable it in Manage Modules.",
       "NoAnimator": "Kostis's Auto-Patrol System moves NPCs with Kostis's Actual Animator. Enable it in Manage Modules.",
       "Tainted": "The map image can't be read (it is served from another website). Upload it to your Foundry data folder and try again."
+    },
+    "Guide": {
+      "How": {
+        "Click": "Click",
+        "Drag": "Drag",
+        "RightClick": "Right-click",
+        "Undo": "Ctrl+Z"
+      },
+      "Floor": {
+        "Title": "Paint floor hints",
+        "Intro": "Paint over spots the scan should treat as floor, then scan again. Hints are saved with the scene.",
+        "Click": "paints a floor hint",
+        "Drag": "paints a line of floor hints"
+      },
+      "Wall": {
+        "Title": "Paint wall hints",
+        "Intro": "Paint over spots the scan should treat as wall, then scan again. Hints are saved with the scene.",
+        "Click": "paints a wall hint",
+        "Drag": "paints a line of wall hints"
+      },
+      "Erase": {
+        "Title": "Erase hints",
+        "Intro": "Take away painted hints, then scan again.",
+        "Click": "erases the hints under the pointer",
+        "Drag": "erases the hints along the stroke"
+      },
+      "RightClick": "erases the hints under the pointer",
+      "UndoLine": "undoes the last change",
+      "Status": "{floor} floor, {wall} wall hints",
+      "Scanning": "Scanning the map…",
+      "Scan": "Scan the map",
+      "ScanAgain": "Scan again",
+      "ScanHint": "Read the map again, with the hints",
+      "Undo": "Undo",
+      "UndoHint": "Undo: {label} (Ctrl+Z)",
+      "NothingToUndo": "Nothing to undo",
+      "Clear": "Clear hints",
+      "ClearHint": "Remove every hint on this scene (Undo brings them back)",
+      "Planner": "Planner",
+      "PlannerHint": "Open the patrol planner",
+      "ShowFloor": "Floor",
+      "ShowFloorHint": "Show the floor the scan found",
+      "ShowWalls": "New walls",
+      "ShowWallsHint": "Show the walls the scan proposes",
+      "ShowRoutes": "Routes",
+      "ShowRoutesHint": "Show the patrol routes"
     }
   }
 }

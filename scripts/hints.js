@@ -1,6 +1,6 @@
 // Painted hints: click or drag with the floor / wall brush to tell the scan what it got wrong, and the eraser (or
 // a right-click with either brush) to take hints away. Stored in the scene's flags (scene pixels); every change can
-// be undone with Ctrl+Z.
+// be undone (Ctrl+Z, the guide's Undo button, the History window), and quick clicks in a row are one step.
 
 import {FLAG_HINTS, HUB_ID, MODULE_ID} from "./const.js";
 
@@ -15,6 +15,12 @@ export class Hints {
     return {floor: [...(h.floor ?? [])], wall: [...(h.wall ?? [])]};
   }
 
+  /** How many hints a scene has. */
+  static count(scene=canvas.scene) {
+    const h = this.get(scene);
+    return h.floor.length + h.wall.length;
+  }
+
   /** Hint changes wait for the one before (quick clicks would otherwise each start from the same hints). */
   static #queue = Promise.resolve();
 
@@ -24,12 +30,15 @@ export class Hints {
     return run;
   }
 
-  /** Write hints, recording an undo step that puts back what was there before. */
-  static async #write(scene, next, label) {
+  /**
+   * Write hints, recording an undo step that puts back what was there before.
+   * @param {string} [merge]   Steps of this kind made in quick succession are one undo step
+   */
+  static async #write(scene, next, label, merge) {
     const before = this.get(scene);
     await scene.update({flags: {[MODULE_ID]: {[FLAG_HINTS]: REPLACE(next)}}});
     hub()?.history?.push(label, () => scene.update({flags: {[MODULE_ID]: {[FLAG_HINTS]: REPLACE(before)}}}),
-      {sceneId: scene.id, module: MODULE_ID});
+      {sceneId: scene.id, module: MODULE_ID, ...(merge ? {merge: `${MODULE_ID}.${merge}`} : {})});
   }
 
   /** Erase radius around a point, in pixels. */
@@ -49,7 +58,7 @@ export class Hints {
     const other = kind === "floor" ? "wall" : "floor";
     const r = (scene.dimensions?.size ?? 100) * 0.3;
     h[other] = h[other].filter(q => !points.some(p => Math.hypot(p.x - q.x, p.y - q.y) < r));
-    await this.#write(scene, h, game.i18n.localize(kind === "floor" ? "KAP.Undo.PaintFloor" : "KAP.Undo.PaintWall"));
+    await this.#write(scene, h, game.i18n.localize(kind === "floor" ? "KAP.Undo.PaintFloor" : "KAP.Undo.PaintWall"), `paint-${kind}`);
   }
 
   /** Remove every hint near some points. Returns how many went. */
@@ -64,7 +73,7 @@ export class Hints {
     const floor = h.floor.filter(q => !near(q));
     const wall = h.wall.filter(q => !near(q));
     const removed = (h.floor.length - floor.length) + (h.wall.length - wall.length);
-    if ( removed ) await this.#write(scene, {floor, wall}, game.i18n.localize("KAP.Undo.Erase"));
+    if ( removed ) await this.#write(scene, {floor, wall}, game.i18n.localize("KAP.Undo.Erase"), "erase");
     return removed;
   }
 
@@ -79,10 +88,13 @@ export class Hints {
   /**
    * Canvas handlers for a brush tool: "floor", "wall" or "erase". With a paint brush, right-click erases.
    * @param {"floor"|"wall"|"erase"} kind
-   * @param {Function} [onChange]
+   * @param {Function} [onChange]     After each change
+   * @param {(points: object[]|null, kind: string, radius: number) => void} [onStroke]   While a stroke is dragged
+   *                                   (null when it ends), to draw it
    */
-  static brush(kind, onChange) {
+  static brush(kind, onChange, onStroke) {
     const spacing = () => canvas.dimensions.size * 0.4;
+    const show = points => onStroke?.(points, kind, this.radius());
     const commit = async points => {
       if ( kind === "erase" ) await this.erase(points);
       else await this.add(kind, points);
@@ -96,22 +108,30 @@ export class Hints {
       },
       dragStart: (_e, p) => {
         this.#stroke = {points: [p]};
+        show(this.#stroke.points);
       },
       dragMove: (_e, p) => {
         const s = this.#stroke;
         if ( !s ) return;
         const last = s.points.at(-1);
-        if ( Math.hypot(p.x - last.x, p.y - last.y) >= spacing() ) s.points.push(p);
+        if ( Math.hypot(p.x - last.x, p.y - last.y) < spacing() ) return;
+        s.points.push(p);
+        show(s.points);
       },
       dragDrop: async (_e, p) => {
         const s = this.#stroke;
         this.#stroke = null;
         if ( !s ) return;
         s.points.push(p);
-        await commit(s.points);
+        try {
+          await commit(s.points);
+        } finally {
+          show(null);
+        }
       },
       dragCancel: () => {
         this.#stroke = null;
+        show(null);
       }
     };
   }

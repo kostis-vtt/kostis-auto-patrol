@@ -1,6 +1,9 @@
 // Patrol planning: pick a sensible routine for each NPC from the shape of the place it stands in, lay out its
 // waypoints, route every leg around walls, and turn the result into an animator animation. Pure (the caller
-// passes the nav grid, the rooms and, optionally, a curve sampler for the final wall check).
+// passes the nav grid, the rooms and, optionally, a curve sampler for the final wall check); the seeded randomness
+// is the hub's (a plan's seed is the hub's hash32 of the NPC's token id).
+
+import {hubMath} from "./const.js";
 
 export const STRATEGIES = {
   auto: {label: "Automatic", icon: "fa-solid fa-wand-magic-sparkles", color: "#ffffff"},
@@ -11,27 +14,6 @@ export const STRATEGIES = {
   wander: {label: "Wander nearby", icon: "fa-solid fa-shoe-prints", color: "#c56cf0"},
   stationary: {label: "Stay put, look around", icon: "fa-solid fa-eye", color: "#e6e6e6"}
 };
-
-function mulberry32(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6D2B79F5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-/** A stable seed from a string (token id). */
-export function seedOf(str) {
-  let h = 0x811c9dc5;
-  for ( let i = 0; i < str.length; i++ ) {
-    h ^= str.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return h >>> 0;
-}
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -64,7 +46,7 @@ export function chooseStrategy(ctx, at) {
  */
 export function planWaypoints(ctx, at, strategy="auto", {seed=1, wanderRadius=5}={}) {
   const {nav, rooms, roomOf, cellsPerSquare: cps} = ctx;
-  const rand = mulberry32(seed);
+  const rand = hubMath().mulberry32(seed);
   const between = (a, b) => a + ((b - a) * rand());
   const square = nav.cell * cps;
   if ( strategy === "auto" ) strategy = chooseStrategy(ctx, at);

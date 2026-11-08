@@ -18,10 +18,23 @@ export const FLAG_TEMP = "temp";
 /** Scene flag: the patrols held for a combat on the scene ([animId]), set going again when it ends. */
 export const FLAG_PAUSED = "combatPaused";
 
+/** Scene flag: the patrol NPCs held while the game is paused ([tokenId]), set going again when it resumes. */
+export const FLAG_HELD = "pauseHeld";
+
+/** Scene flag: the options of the last scan of each level ({[levelId or "_"]: {samples, sensitivity, …}}). */
+export const FLAG_SCAN = "scanOptions";
+
 /** The hub's history guard option. */
 export const NO_HISTORY = "kfpNoHistory";
 
 export const DEL = () => globalThis._del ?? new foundry.data.operators.ForcedDeletion();
+
+/** The hub's maths (seeded randomness, hashes): the hub is required. */
+export function hubMath() {
+  const math = globalThis.KFP?.math ?? globalThis.game?.modules?.get(HUB_ID)?.api?.math;
+  if ( !math?.mulberry32 ) throw new Error("Kostis's Auto-Patrol System needs the Kostis's Flying Paths module.");
+  return math;
+}
 
 export const RESPONSES = {
   ignore: {label: "Ignore intruders", icon: "fa-solid fa-face-meh"},

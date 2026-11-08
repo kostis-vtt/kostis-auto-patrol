@@ -66,6 +66,56 @@ export class PatrolPlanner extends HandlebarsApplicationMixin(ApplicationV2) {
     return this.#instance;
   }
 
+  /** Redraw the open planner soon (many changes in a row make one redraw). */
+  static refresh() {
+    this.#instance?.requestRender();
+  }
+
+  #renderTimer = null;
+
+  /** Redraw shortly (changes often come in bursts: a patrol starting, walls being created). */
+  requestRender() {
+    if ( !this.rendered ) return;
+    clearTimeout(this.#renderTimer);
+    this.#renderTimer = setTimeout(() => {
+      if ( this.rendered ) this.render();
+    }, 120);
+  }
+
+  /** A dropdown is open (a redraw would snap it shut): redraws wait until it closes. */
+  #selectOpen = false;
+
+  #redrawWaiting = false;
+
+  /** @override */
+  render(options, _options) {
+    const force = (options === true) || options?.force;
+    if ( this.rendered && !force && this.#selectOpen ) {
+      this.#redrawWaiting = true;
+      return Promise.resolve(this);
+    }
+    return super.render(options, _options);
+  }
+
+  /** Never redraw under an open dropdown: the redraw waits until a choice is made or the dropdown is left. */
+  #guardChoices(element) {
+    element.addEventListener("pointerdown", event => {
+      if ( event.target?.closest?.("select") ) this.#selectOpen = true;
+    }, true);
+    const closed = () => {
+      this.#selectOpen = false;
+      if ( !this.#redrawWaiting ) return;
+      this.#redrawWaiting = false;
+      this.requestRender();
+    };
+    element.addEventListener("change", event => {
+      if ( event.target?.tagName === "SELECT" ) closed();
+    }, true);
+    element.addEventListener("focusout", event => {
+      if ( event.target?.tagName === "SELECT" ) closed();
+    }, true);
+  }
+
   #tab = "scan";
 
   #busy = false;
@@ -169,14 +219,17 @@ export class PatrolPlanner extends HandlebarsApplicationMixin(ApplicationV2) {
       const out = event.target.closest(".kfp-range")?.querySelector("output");
       if ( out ) out.textContent = event.target.value;
     });
-    Overlay.enabled = true;
+    this.#guardChoices(this.element);
+    Overlay.planning = true;
     Overlay.draw();
   }
 
   /** @override */
   _onClose(options) {
     super._onClose(options);
-    Overlay.enabled = false;
+    clearTimeout(this.#renderTimer);
+    // (A brush in use keeps the map overlay)
+    Overlay.planning = false;
     Overlay.draw();
     PatrolPlanner.#instance = null;
   }

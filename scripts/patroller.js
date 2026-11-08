@@ -1,10 +1,10 @@
 // Patrols on a scene: generate them from a scan (one animator animation per NPC or squad), start, stop and remove
 // them. Which animations are patrols, and how their NPCs react to intruders, is kept in the scene's flags.
 
-import {ANIMATOR_ID, DEL, FLAG_PATROLS, HUB_ID, MODULE_ID} from "./const.js";
+import {ANIMATOR_ID, DEL, FLAG_PATROLS, HUB_ID, MODULE_ID, hubMath} from "./const.js";
 import {CELLS_PER_SQUARE, Scanner} from "./scanner.js";
-import {patrolAnimation, planWaypoints, routeLegs, seedOf, squads} from "./patrols.js";
-import {Behaviour, levelOf} from "./behaviour.js";
+import {patrolAnimation, planWaypoints, routeLegs, squads} from "./patrols.js";
+import {Behaviour, levelOf, onLevel} from "./behaviour.js";
 
 const kaa = () => {
   const m = game.modules.get(ANIMATOR_ID);
@@ -35,8 +35,16 @@ export function normalizePatrol(p={}) {
     waypoints: Array.isArray(p.waypoints)
       ? p.waypoints.filter(w => Number.isFinite(w?.x) && Number.isFinite(w?.y)).map(w => ({x: w.x, y: w.y, wait: Math.max(0, num(w.wait, 0))}))
       : null,
-    rerouted: !!p.rerouted
+    // Routed around a closed door; `usual` is the hash of the route it had before, to know when it is back
+    rerouted: !!p.rerouted,
+    usual: Number.isFinite(p.usual) ? p.usual : null
   };
+}
+
+/** The shape of a route, to compare two (rounded to the pixel). */
+function routeSignature(steps) {
+  return JSON.stringify(steps.map(st => [st.shape.type, (st.shape.nodes ?? [st.shape]).map(q => [Math.round(q.x), Math.round(q.y)]),
+    Math.round(st.wait ?? 0)]));
 }
 
 export class Patroller {
@@ -53,6 +61,11 @@ export class Patroller {
   /** The patrol a token belongs to, if any. */
   static of(tokenId, scene=canvas.scene) {
     return this.list(scene).find(p => p.tokens.includes(tokenId)) ?? null;
+  }
+
+  /** Does a scene have patrols that are on? */
+  static hasActive(scene=canvas.scene) {
+    return this.list(scene).some(p => p.exists && this.isActive(p, scene));
   }
 
   /** Is a patrol switched on? (Older patrols: whether its NPCs are walking it.) */
@@ -118,8 +131,11 @@ export class Patroller {
     const scene = canvas.scene;
     docs = docs.filter(d => d.parent === scene);
     if ( !docs.length ) return [];
-    const scan = Scanner.current ?? await Scanner.scan();
+    const scan = await Scanner.ensure();
     if ( !scan ) return [];
+    // Routes are planned on the map of the level being viewed: NPCs on other levels are left out
+    docs = docs.filter(d => onLevel(d, scan.levelId));
+    if ( !docs.length ) return [];
     // Patrols these tokens had are replaced (and come back if this is undone)
     const replaced = await this.#take(scene, docs.map(d => d.id));
     const ctx = {nav: scan.nav, rooms: scan.rooms.rooms, roomOf: scan.rooms.roomOf, cellsPerSquare: CELLS_PER_SQUARE};
@@ -132,7 +148,7 @@ export class Patroller {
       const members = g.map(i => docs[i]);
       const leader = members[0];
       const choice = perToken[leader.id] ?? strategy;
-      const plan = planWaypoints(ctx, center(leader), choice, {seed: seedOf(leader.id)});
+      const plan = planWaypoints(ctx, center(leader), choice, {seed: hubMath().hash32(leader.id)});
       const legs = routeLegs(scan.nav, plan.waypoints);
       const slowest = Math.min(...members.map(d => this.speedOf(d)));
       const data = patrolAnimation(plan, legs, {
@@ -191,10 +207,13 @@ export class Patroller {
         const away = home && (Math.hypot(c.x - home.x, c.y - home.y) > grid * 0.75);
         // NPCs away from their route walk back around walls (scanning the map first if it hasn't been yet):
         // the animator alone would take the straight line, through walls
-        if ( walkHome && away && await Scanner.ensure() ) await Behaviour.sendHome(doc, p);
+        if ( walkHome && away && await Scanner.forToken(doc) ) await Behaviour.sendHome(doc, p);
         else direct.push(id);
       }
-      if ( direct.length ) await api.play(p.animId, direct);
+      if ( !direct.length ) continue;
+      await api.play(p.animId, direct);
+      // While the game is paused they wait, and set off when it resumes
+      if ( game.paused ) await Behaviour.hold(scene, direct);
     }
   }
 
@@ -240,23 +259,25 @@ export class Patroller {
    * Active GM only, with a scan of the scene.
    * @returns {Promise<number>}  How many routes changed
    */
-  static async replan(scene=canvas.scene) {
-    const scan = Scanner.current;
+  static async replan(scene=canvas.scene, scan=Scanner.get(scene)) {
     const api = game.modules.get(ANIMATOR_ID)?.active ? game.modules.get(ANIMATOR_ID).api : null;
-    if ( !scan || !api || (scene !== canvas.scene) || !game.users.activeGM?.isSelf ) return 0;
+    if ( !scan || !api || (scan.sceneId !== scene?.id) || !game.users.activeGM?.isSelf ) return 0;
     const nav = scan.nav;
     const grid = scene.dimensions.size;
     const sample = this.#sampler();
+    const hash = hubMath().hash32;
     const flags = {};
     let changed = 0;
     for ( const p of this.list(scene) ) {
       const anim = p.exists ? api.getAnimation(p.animId, scene) : null;
       if ( !anim ) continue;
+      // Only patrols on this scan's level (another level's map is another scan)
+      const leader = p.tokens.map(id => scene.tokens.get(id)).find(Boolean);
+      if ( leader && !onLevel(leader, scan.levelId) ) continue;
       if ( !p.rerouted && !this.#blocked(anim, nav, sample) ) continue;
       const all = this.waypoints(p, anim);
       if ( !all.length ) continue;
       // The waypoints its NPCs can walk to from where they stand
-      const leader = p.tokens.map(id => scene.tokens.get(id)).find(Boolean);
       const at = leader ? center(leader) : all[0];
       const startCell = nav.nearestWalkable(at.x, at.y);
       const reach = startCell >= 0 ? nav.reachable(startCell) : null;
@@ -268,11 +289,18 @@ export class Patroller {
       const waypoints = ok.length ? ok : [{x: at.x, y: at.y, wait: 1000}];
       const legs = routeLegs(nav, waypoints);
       const {steps} = patrolAnimation({strategy: p.strategy, waypoints, facing: {}}, legs, {grid, sample, nav});
-      const sig = list => JSON.stringify(list.map(st => [st.shape.type, (st.shape.nodes ?? [st.shape]).map(q => [Math.round(q.x), Math.round(q.y)]),
-        Math.round(st.wait ?? 0)]));
-      // Once re-routed, a patrol is checked on every change (the door may open again and the old way come back)
-      flags[p.animId] = {waypoints: all, rerouted: true};
-      if ( sig(steps) === sig(anim.steps) ) continue;
+      const next = routeSignature(steps);
+      const now = routeSignature(anim.steps);
+      // Once re-routed, a patrol is checked on every change until its usual route is back (the door opened again)
+      const entry = {};
+      if ( !p.waypoints?.length ) entry.waypoints = all;
+      if ( !p.rerouted ) Object.assign(entry, {rerouted: true, usual: hash(now)});
+      else if ( (p.usual !== null) ? (hash(next) === p.usual) : (ok.length === all.length) ) {
+        // (Patrols re-routed before the usual route was kept: back to normal once every waypoint can be reached)
+        Object.assign(entry, {rerouted: false, usual: DEL()});
+      }
+      if ( Object.keys(entry).length ) flags[p.animId] = entry;
+      if ( next === now ) continue;
       await api.updateAnimation(p.animId, a => {
         a.steps = steps;
       }, {scene, undo: false});
@@ -313,6 +341,8 @@ export class Patroller {
         playing: p.tokens.some(id => scene.tokens.get(id)?.getFlag(ANIMATOR_ID, "playback"))
       };
     });
+    // Chases and walks back of their NPCs end too (with their temporary animations)
+    await Behaviour.forget(doomed.flatMap(p => p.tokens));
     for ( const p of doomed ) {
       if ( api && p.exists ) await api.deleteAnimation(p.animId, {scene});
     }

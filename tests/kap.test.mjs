@@ -10,12 +10,16 @@ const MODS = dirname(ROOT) + "/";
 let fails = 0;
 const ok = (c, m) => { if ( !c ) { fails++; console.log("FAIL:", m); } else console.log("ok  :", m); };
 const imp = f => import(pathToFileURL(ROOT + "scripts/" + f).href);
+// The hub's maths (seeded randomness, hashes): the module requires the hub and uses its KFP.math
+const hubRng = await import(pathToFileURL(MODS + "kostis-flying-paths/scripts/math/rng.js").href);
+globalThis.KFP = {math: {...hubRng}};
+const seedOf = hubRng.hash32;
 
 const {analyzeMap, kmeans, toOklab, close, open, components} = await imp("vision.js");
 const {traceContours, simplify, wallSegments} = await imp("contours.js");
 const {NavGrid, segmentsIntersect} = await imp("nav.js");
 const {findRooms} = await imp("rooms.js");
-const {planWaypoints, routeLegs, patrolAnimation, chooseStrategy, squads, seedOf} = await imp("patrols.js");
+const {planWaypoints, routeLegs, patrolAnimation, chooseStrategy, squads} = await imp("patrols.js");
 
 /* ---------------- A synthetic dungeon ---------------- */
 // 30 x 20 squares, 10 samples per square. Black void; two stone rooms joined by a 2-square corridor; dark walls
@@ -243,7 +247,7 @@ ok(groups.length === 3 && groups.some(g => g.length === 2), "the two orcs standi
     id: "S1", flags: {}, tokens: new Collection(), walls: new Collection(),
     dimensions: {size: 100, distance: 5, sceneX: 0, sceneY: 0, sceneWidth: 3000, sceneHeight: 2000},
     getFlag(s, k) { return this.flags?.[s]?.[k]; },
-    async update(changes) { applyChanges(this, changes); Hooks.callAll("updateScene", this, changes); return this; },
+    async update(changes) { writes.scene++; applyChanges(this, changes); Hooks.callAll("updateScene", this, changes, {}, "gm"); return this; },
     async createEmbeddedDocuments(type, data, options) {
       const docs = data.map(d => (type === "Wall" ? new Doc(this, d, "Wall") : new TokenD(this, d)));
       for ( const d of docs ) { (type === "Wall" ? this.walls : this.tokens).set(d.id, d); Hooks.callAll(`create${type}`, d, options); }
@@ -270,21 +274,31 @@ ok(groups.length === 3 && groups.some(g => g.length === 2), "the two orcs standi
   const plays = [];
   const stops = [];
   let an = 0;
+  // Writes the animator makes, as scene updates (animations live in scene flags) and token updates (playbacks)
+  const writes = {scene: 0, token: 0};
+  // The animator 1.6 writes another module's scene flags given with an animation in the same scene update
+  const sceneFlags = o => {
+    if ( o?.sceneFlags ) applyChanges(scene.flags, o.sceneFlags);
+    Hooks.callAll("updateScene", scene, {flags: {[KAA]: {animations: {}}, ...(o?.sceneFlags ?? {})}}, {}, "gm");
+  };
   const kaaApi = {
-    createAnimation: async data => { const id = (data.id && !anims.has(data.id)) ? data.id : `A${++an}`; const a = {...structuredClone(data), id, steps: data.steps.map(s => ({...s, shape: normalizeShape(s.shape)}))}; anims.set(id, a); return a; },
+    createAnimation: async (data, o) => { writes.scene++; sceneFlags(o); const id = (data.id && !anims.has(data.id)) ? data.id : `A${++an}`; const a = {...structuredClone(data), id, steps: data.steps.map(s => ({...s, shape: normalizeShape(s.shape)}))}; anims.set(id, a); return a; },
     getAnimation: id => anims.get(id) ?? null,
-    updateAnimation: async (id, changes) => {
+    updateAnimation: async (id, changes, o) => {
       const a = anims.get(id);
       if ( !a ) return null;
+      writes.scene++; sceneFlags(o);
       const copy = structuredClone(a);
       const next = (typeof changes === "function" ? changes(copy) : Object.assign(copy, changes)) ?? copy;
       next.steps = next.steps.map(st => ({...st, shape: normalizeShape(st.shape)}));
       anims.set(id, next);
       return next;
     },
-    deleteAnimation: async id => { anims.delete(id); },
-    play: async (id, tokens) => { plays.push({id, tokens: [...tokens]}); for ( const t of tokens ) { const d = scene.tokens.get(t); if ( d ) { d.flags[KAA] ??= {}; d.flags[KAA].playback = {anim: id}; } } },
-    stop: async (tokens, opts) => { stops.push({tokens: [...tokens], opts}); for ( const t of tokens ) delete scene.tokens.get(t)?.flags?.[KAA]?.playback; },
+    deleteAnimation: async (id, o) => { writes.scene++; sceneFlags(o); for ( const d of scene.tokens.values() ) if ( d.flags[KAA]?.playback?.anim === id ) { writes.token++; delete d.flags[KAA].playback; } anims.delete(id); },
+    play: async (id, tokens) => { writes.token++; plays.push({id, tokens: [...tokens]}); for ( const t of tokens ) { const d = scene.tokens.get(t); if ( d ) { d.flags[KAA] ??= {}; d.flags[KAA].playback = {anim: id, paused: false}; } } Hooks.callAll(`${KAA}.started`, scene, anims.get(id), tokens.map(t => scene.tokens.get(t))); },
+    stop: async (tokens, opts) => { if ( tokens.some(t => scene.tokens.get(t)?.flags?.[KAA]?.playback) ) writes.token++; stops.push({tokens: [...tokens], opts}); for ( const t of tokens ) delete scene.tokens.get(t)?.flags?.[KAA]?.playback; },
+    pause: async tokens => { writes.token++; for ( const t of tokens ) { const pb = scene.tokens.get(t)?.flags?.[KAA]?.playback; if ( pb ) pb.paused = true; } },
+    resume: async tokens => { writes.token++; for ( const t of tokens ) { const pb = scene.tokens.get(t)?.flags?.[KAA]?.playback; if ( pb ) pb.paused = false; } },
     internals: {buildShape: realBuild}
   };
   const settings = new Map(Object.entries({watch: true, alertSeconds: 12, chaseSpeed: 1.8, alarmRadius: 12, whisper: true, pauseOnSpot: false, pauseInCombat: true}).map(([k, v]) => [`${MOD}.${k}`, v]));
@@ -317,13 +331,13 @@ ok(groups.length === 3 && groups.some(g => g.length === 2), "the two orcs standi
     keybindings: {register: () => {}},
     modules: {get: id => ({[KAA]: {active: true, api: kaaApi}, [MOD]: {active: true}, "kostis-flying-paths": {active: true}})[id] ?? null},
     i18n: {localize: k => k, format: (k, d) => `${k} ${JSON.stringify(d)}`},
-    togglePause: p => { game.paused = p; },
+    togglePause: p => { game.paused = p; Hooks.callAll("pauseGame", p, {}); },
     combats: []
   };
   globalThis.ui = {notifications: {info: () => {}, warn: () => {}, error: m => console.log("  [error]", m)}, controls: {render: () => {}, activate: () => {}}};
   class Gfx { constructor() { this.children = []; } lineStyle() { return this; } beginFill() { return this; } endFill() { return this; } drawCircle() { return this; } drawRect() { return this; } moveTo() { return this; } lineTo() { return this; } destroy() {} }
   globalThis.PIXI = {Graphics: Gfx, Sprite: class { constructor(t) { this.texture = t; this.position = {set() {}}; } destroy() {} }, Texture: {from: () => ({baseTexture: {}, destroy() {}})},
-    Container: class { constructor() { this.children = []; } addChild(c) { this.children.push(c); return c; } removeChildren() { const c = this.children; this.children = []; return c; } }, LINE_CAP: {ROUND: "round"}, SCALE_MODES: {NEAREST: 0}};
+    Container: class { constructor() { this.children = []; } addChild(c) { this.children.push(c); c.parent = this; return c; } removeChild(c) { this.children = this.children.filter(x => x !== c); c.parent = null; return c; } removeChildren() { const c = this.children; this.children = []; for ( const x of c ) x.parent = null; return c; } }, LINE_CAP: {ROUND: "round"}, SCALE_MODES: {NEAREST: 0}};
   globalThis.document = {createElement: () => ({getContext: () => ({createImageData: (w, h) => ({data: new Uint8ClampedArray(w * h * 4)}), putImageData() {}})})};
   const overlayRoot = new PIXI.Container();
   globalThis.canvas = {ready: true, scene, dimensions: scene.dimensions, tokens: {controlled: [], get: id => scene.tokens.get(id)?.object}, interface: {createScrollingText: (...a) => (canvas.texts = (canvas.texts ?? 0) + 1)},
@@ -680,11 +694,360 @@ ok(groups.length === 3 && groups.some(g => g.length === 2), "the two orcs standi
     console.log("planner previews written");
   }
 
+  /* ---------------- 1.3.0: scans that survive reloads, pause, levels, chases, brushes ---------------- */
+  {
+    const {readFileSync: read} = await import("node:fs");
+    const until = async (fn, ms = 4000) => { const t0 = Date.now(); while ( !fn() && (Date.now() - t0 < ms) ) await new Promise(r => setTimeout(r, 10)); return fn(); };
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    globalThis.requestIdleCallback = fn => setTimeout(fn, 0);
+    Scanner.capture = () => ({...img, S, sceneX: 0, sceneY: 0, grid: 100});
+    const orcP = () => Patroller.of("orc");
+    const sampleAll = sh => { const lut = realBuild(sh).lut; const out = []; for ( let i = 0; i < lut.count; i++ ) out.push({x: lut.xs[i], y: lut.ys[i]}); return out; };
+    const crossesDoor = (animId, c) => anims.get(animId).steps.some(st => st.shape.type === "path" && (() => {
+      const q = sampleAll(st.shape);
+      for ( let k = 1; k < q.length; k++ ) if ( segmentsIntersect(q[k - 1].x, q[k - 1].y, q[k].x, q[k].y, ...c) ) return true;
+      return false;
+    })());
+    // A closed door across the middle of a patrol's longest straight stretch
+    const doorAcross = animId => {
+      let seg = null;
+      for ( const st of anims.get(animId).steps ) {
+        const n = st.shape.nodes ?? [];
+        for ( let k = 1; k < n.length; k++ ) {
+          const len = Math.hypot(n[k].x - n[k - 1].x, n[k].y - n[k - 1].y);
+          if ( !seg || (len > seg.len) ) seg = {a: n[k - 1], b: n[k], len};
+        }
+      }
+      const mid = {x: (seg.a.x + seg.b.x) / 2, y: (seg.a.y + seg.b.y) / 2};
+      const nx = -(seg.b.y - seg.a.y) / seg.len;
+      const ny = (seg.b.x - seg.a.x) / seg.len;
+      return {c: [mid.x - (nx * 60), mid.y - (ny * 60), mid.x + (nx * 60), mid.y + (ny * 60)].map(Math.round), move: 20, sight: 20, door: 1, ds: 0};
+    };
+    const routeSig = id => JSON.stringify(anims.get(id).steps.map(st => st.shape.nodes?.map(n => [Math.round(n.x), Math.round(n.y)])));
+    await Behaviour.forget([...Behaviour.state.keys()]);
+    hero.x = 650; hero.y = 350;
+    // (The second orc waits in room A, and the hero stays where only the first orc can see him)
+    Object.assign(scene.tokens.get("orc2"), {x: 450, y: 450});
+
+    // (10) A scan keeps only what is used afterwards; the overlay lets go of its textures with the canvas
+    const r0 = await Scanner.scan({image});
+    ok(!("data" in r0.image) && !("labels" in r0.vision) && !("edges" in r0.vision) && r0.vision.mask?.length && r0.vision.clusters?.length,
+      "a scan keeps the floor mask, not the captured pixels, colour labels or edge map");
+    let destroyed = 0;
+    const fromTex = PIXI.Texture.from;
+    PIXI.Texture.from = () => ({baseTexture: {}, destroy() { destroyed++; }});
+    Overlay.planning = true;
+    Overlay.show = {mask: true, rooms: true, walls: true, routes: true, hints: true};
+    Overlay.draw();
+    Overlay.planning = false;
+    Hooks.callAll("canvasTearDown");
+    ok(destroyed === 2 && overlayRoot.children.length === 0, "the overlay's floor and room textures are let go when the canvas goes");
+    PIXI.Texture.from = fromTex;
+    Overlay.show = {mask: true, rooms: false, walls: true, routes: true, hints: true};
+
+    // (1) Scan options are kept on the scene, per level, and automatic scans use them
+    ok(scene.flags[MOD].scanOptions?._?.samples === r0.options.samples, "a scan's options are kept on the scene for its level");
+    await scene.update({flags: {[MOD]: {scanOptions: {_: {...scene.flags[MOD].scanOptions._, sensitivity: 0.65}}}}});
+    Scanner.clear();
+    Scanner.options.sensitivity = 0.5;
+    const auto = await Scanner.ensure();
+    ok(auto?.options.sensitivity === 0.65, "an automatic scan (after a reload) uses the options the level was last scanned with");
+    Scanner.loadOptions(scene);
+    ok(Scanner.options.sensitivity === 0.65, "opening a level puts its scan options in the planner");
+
+    // (1) After a reload (no scan in memory) a door closing on a route still sends the patrol around it
+    const orcAnim = orcP().animId;
+    const before = routeSig(orcAnim);
+    Scanner.clear();
+    const doorData = doorAcross(orcAnim);
+    const shut = (await scene.createEmbeddedDocuments("Wall", [doorData], {}))[0];
+    await until(() => orcP().rerouted);
+    ok(Scanner.current && orcP().rerouted && !crossesDoor(orcAnim, shut.c), "after a reload, a door closing on a route still sends the patrol around it (the map is scanned first)");
+    // (5) Back to normal once the door opens
+    await shut.update({ds: 1});
+    await until(() => !orcP().rerouted);
+    ok(routeSig(orcAnim) === before && !orcP().rerouted && (orcP().usual === null), "once the door opens the old route is back and the patrol is no longer marked re-routed");
+    const quiet = writes.scene;
+    await shut.update({ds: 1, c: shut.c.map(v => v + 1)});
+    await wait(30);
+    ok(writes.scene === quiet, "wall changes that touch no route write nothing");
+    ok(!Scanner.current.hasRooms, "and rooms aren't worked out again until something needs them");
+    await scene.deleteEmbeddedDocuments("Wall", [shut.id], {});
+    await wait(30);
+
+    // (1) Opening a scene with patrols: the map is scanned once the browser is idle, not while the canvas draws
+    Scanner.clear();
+    Hooks.callAll("canvasReady");
+    ok(!Scanner.current, "(the canvas isn't held up by a scan)");
+    ok(await until(() => Scanner.current), "a scene with patrols is scanned once the browser is idle, so routes are ready");
+
+    // (4) A chase: one walk animation per NPC is rewritten in place for each re-route
+    const realNow = Date.now;
+    let fake = realNow();
+    Date.now = () => fake;
+    const orc = scene.tokens.get("orc");
+    await Patroller.configure(orcAnim, {response: "chase"});
+    await Behaviour.forget([...Behaviour.state.keys()]);
+    delete orc.flags[KAA]?.playback;
+    hero.x = 2400; hero.y = 950;
+    await Behaviour.tick();
+    let st = Behaviour.state.get("orc");
+    ok(st?.mode === "chase" && st.temps?.length === 1 && scene.flags[MOD].temp?.[st.temps[0]] === "orc", "a chase walk is recorded on the scene with the animation");
+    fake += 1600; hero.x = 2200; hero.y = 950;
+    await Behaviour.tick();
+    st = Behaviour.state.get("orc");
+    ok(st.temps.length === 2 && st.temps.every(id => scene.flags[MOD].temp?.[id] === "orc"), "a chase keeps two walks: the one walked and the next stretch");
+    const walked = orc.flags[KAA].playback.anim;
+    const walkedBefore = JSON.stringify(anims.get(walked));
+    const w0 = {...writes};
+    fake += 1600; hero.x = 2400; hero.y = 1000;
+    await Behaviour.tick();
+    ok((writes.scene - w0.scene === 1) && (writes.token - w0.token === 1), `a chase re-route is one scene update and one token update (${writes.scene - w0.scene} + ${writes.token - w0.token})`);
+    ok(JSON.stringify(anims.get(walked)) === walkedBefore && orc.flags[KAA].playback.anim !== walked && st.temps.length === 2,
+      "the walk being walked is never changed under the NPC (the other one is rewritten and played)");
+
+    // (4) The planner isn't redrawn by chases; it waits while a dropdown is open
+    const base = foundry.applications.api.ApplicationV2.prototype;
+    const baseRender = base.render;
+    let renders = 0;
+    base.render = function(...a) { renders++; return baseRender.apply(this, a); };
+    const pl = PatrolPlanner.open();
+    const listeners = {};
+    pl.element = {addEventListener: (t, fn) => (listeners[t] ??= []).push(fn)};
+    await pl._onFirstRender({}, {});
+    await wait(150);
+    renders = 0;
+    fake += 1600; hero.x = 2200; hero.y = 1000;
+    await Behaviour.tick();
+    fake += 1600; hero.x = 2400; hero.y = 950;
+    await Behaviour.tick();
+    await wait(160);
+    ok(renders === 0, "chase re-routes don't redraw the planner");
+    await Patroller.configure(orcAnim, {range: 12});
+    await wait(160);
+    ok(renders === 1, "a patrol change redraws it (once)");
+    for ( const f of listeners.pointerdown ) f({target: {closest: s => (s === "select" ? {} : null)}});
+    renders = 0;
+    pl.render();
+    await Patroller.configure(orcAnim, {range: 12, cone: 360});
+    await wait(160);
+    ok(renders === 0, "nothing redraws it while one of its dropdowns is open");
+    for ( const f of listeners.change ) f({target: {tagName: "SELECT", name: ""}});
+    await wait(160);
+    ok(renders === 1, "and it is redrawn once the dropdown closes");
+    pl._onClose({});
+    base.render = baseRender;
+
+    // (8) Removing a patrol ends its NPCs' walks; a walk being set up when the NPC is forgotten never plays
+    const temps = [...Behaviour.state.get("orc").temps];
+    await KAP.remove(["orc"]);
+    ok(!Behaviour.state.has("orc") && temps.every(id => !anims.has(id) && !scene.flags[MOD].temp?.[id]),
+      "removing a patrol ends its NPCs' chases and deletes their walks (and their record on the scene)");
+    await history.undo();
+    await Behaviour.forget(["orc", "orc2"]);
+    const orcAnim2 = orcP().animId;
+    await Patroller.configure(orcAnim2, {response: "chase", range: 12, cone: 360});
+    await Behaviour.forget([...Behaviour.state.keys()]);
+    delete orc.flags[KAA]?.playback;
+    const realCreate = kaaApi.createAnimation;
+    kaaApi.createAnimation = async (data, o) => {
+      const a = await realCreate(data, o);
+      if ( /Temp/.test(data.name) ) await Behaviour.forget(["orc"]);
+      return a;
+    };
+    plays.length = 0;
+    fake += 2000;
+    await Behaviour.tick();
+    kaaApi.createAnimation = realCreate;
+    ok(!plays.some(p => p.tokens.includes("orc")) && ![...anims.values()].some(a => /Chase: orc$/.test(a.name)) && !Object.values(scene.flags[MOD].temp ?? {}).includes("orc"),
+      "a walk being set up when the NPC is stopped or removed never plays, and its animation goes");
+
+    // (2) Pausing the game holds every walking patrol NPC, and resuming lets those (only those) carry on
+    await Behaviour.forget([...Behaviour.state.keys()]);
+    hero.x = 650; hero.y = 350;
+    for ( const id of ["goblin", "wolf", "orc", "orc2"] ) delete scene.tokens.get(id).flags[KAA]?.playback;
+    for ( const p of Patroller.list(scene) ) await kaaApi.play(p.animId, p.tokens);
+    scene.tokens.get("goblin").flags[KAA].playback.paused = true;
+    game.togglePause(true);
+    await wait(20);
+    const held = scene.flags[MOD].pauseHeld ?? [];
+    ok(["wolf", "orc", "orc2"].every(id => held.includes(id) && scene.tokens.get(id).flags[KAA].playback.paused) && !held.includes("goblin"),
+      "pausing the game pauses every walking patrol NPC (not one paused already)");
+    hero.x = 2400; hero.y = 950;
+    plays.length = 0;
+    await Behaviour.tick();
+    ok(!Behaviour.state.size && !plays.length, "while the game is paused patrols neither react nor set off");
+    await Patroller.start([orcAnim2], {walkHome: false});
+    ok(scene.tokens.get("orc").flags[KAA].playback.paused, "a patrol started while the game is paused waits for it to resume");
+    Behaviour.state.set("wolf", {mode: "alert", since: fake, lastSeen: fake, patrol: Patroller.of("wolf").animId, sceneId: "S1"});
+    fake += 20000;
+    game.togglePause(false);
+    await wait(20);
+    ok(!scene.flags[MOD].pauseHeld && ["wolf", "orc", "orc2"].every(id => !scene.tokens.get(id).flags[KAA].playback.paused)
+      && scene.tokens.get("goblin").flags[KAA].playback.paused, "resuming the game lets the NPCs it held carry on, and only those");
+    ok(Behaviour.state.get("wolf").lastSeen === fake, "an alert NPC's time doesn't run while the game is paused");
+    // A sighting that pauses the game: the NPC turns to look, and the chase starts when the game resumes
+    await Behaviour.forget([...Behaviour.state.keys()]);
+    settings.set(`${MOD}.pauseOnSpot`, true);
+    delete orc.flags[KAA]?.playback;
+    hero.x = 2400; hero.y = 950;
+    plays.length = 0;
+    const nAnims = anims.size;
+    await Behaviour.tick();
+    ok(game.paused && Behaviour.state.get("orc")?.mode === "chase" && anims.size === nAnims && !plays.length, "a sighting that pauses the game: no chase while it is paused");
+    game.togglePause(false);
+    await wait(20);
+    fake += 400;
+    await Behaviour.tick();
+    ok([...anims.values()].some(a => /Chase: orc$/.test(a.name)) && plays.some(p => p.tokens.includes("orc")), "the chase starts when the game resumes");
+    settings.set(`${MOD}.pauseOnSpot`, false);
+    await Behaviour.forget(["orc", "orc2", "wolf", "goblin"]);
+    Date.now = realNow;
+
+    // (3) Levels: scans per level, a level switch keeps walks going, patrols are handled on their own level's map
+    Scanner.clear();
+    canvas.level = {id: "L1"};
+    const r1 = await Scanner.scan({image});
+    canvas.level = {id: "L2"};
+    ok(!Scanner.current && Scanner.get(scene, "L1") === r1, "scans are kept per level");
+    canvas.level = {id: "L1"};
+    Behaviour.state.set("wolf", {mode: "chase", since: Date.now(), lastSeen: Date.now(), temps: [], sceneId: "S1", patrol: Patroller.of("wolf").animId});
+    Behaviour.canvasReady(scene);
+    ok(Behaviour.state.has("wolf"), "switching levels doesn't abort chases or walks back");
+    Behaviour.canvasReady({id: "S2"});
+    ok(!Behaviour.state.has("wolf"), "opening another scene starts afresh");
+    Behaviour.canvasReady(scene);
+    for ( const id of ["orc", "orc2"] ) scene.tokens.get(id).level = "L2";
+    const orcRoute = routeSig(orcAnim2);
+    const shut2 = (await scene.createEmbeddedDocuments("Wall", [doorAcross(orcAnim2)], {}))[0];
+    await wait(40);
+    ok(routeSig(orcAnim2) === orcRoute && !orcP().rerouted, "patrols on another level aren't re-routed with this level's map");
+    delete orc.flags[KAA]?.playback;
+    hero.x = 2400; hero.y = 950;
+    await Behaviour.tick();
+    ok(!Behaviour.state.has("orc"), "nor do they react on a level that has no scan (they keep walking their patrol)");
+    for ( const id of ["orc", "orc2"] ) scene.tokens.get(id).level = "L1";
+    await Patroller.replan(scene, r1);
+    ok(orcP().rerouted && !crossesDoor(orcAnim2, shut2.c), "on their own level they are");
+    await scene.deleteEmbeddedDocuments("Wall", [shut2.id], {});
+    await wait(40);
+    for ( const id of ["orc", "orc2"] ) delete scene.tokens.get(id).level;
+    delete canvas.level;
+    await Behaviour.forget([...Behaviour.state.keys()]);
+    Scanner.clear();
+    await Scanner.scan({image});
+    hero.x = 650; hero.y = 350;
+
+    // (5) Blocked steps are worked out once per wall change: searches test bits, not walls
+    {
+      const withDoor = [...sceneWalls, [15 * grid, 5 * grid, 15 * grid, 7 * grid], [700, 300, 760, 420]];
+      const g = NavGrid.fromMask(vis, {sceneX: 0, sceneY: 0, grid, cellsPerSquare: 2, walls: withDoor});
+      let same = true;
+      for ( let i = 0; (i < g.cols * g.rows) && same; i++ ) {
+        if ( !g.isWalkable(i) ) continue;
+        const c = i % g.cols;
+        const rr = (i - c) / g.cols;
+        for ( const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] ) {
+          const nc = c + dc;
+          const nr = rr + dr;
+          if ( (nc < 0) || (nr < 0) || (nc >= g.cols) || (nr >= g.rows) ) continue;
+          const j = (nr * g.cols) + nc;
+          let want = g.isWalkable(j);
+          if ( want && dc && dr ) want = g.isWalkable(g.index(c + dc, rr)) && g.isWalkable(g.index(c, rr + dr));
+          if ( want ) { const a = g.center(i); const b = g.center(j); want = !g.crossesWall(a.x, a.y, b.x, b.y); }
+          if ( g.canStep(i, j, dc, dr) !== want ) { same = false; break; }
+        }
+      }
+      ok(same, "the blocked steps worked out once match testing every wall");
+      const tests0 = g.wallTests;
+      findRooms(g, {cellsPerSquare: 2});
+      g.reachable(g.cellAt(400, 800));
+      g.findPath(g.cellAt(400, 800), g.cellAt(700, 300));
+      ok(g.wallTests === tests0, "finding rooms and routes tests no walls");
+      // A big map (80×80 squares) with many walls
+      const n = 160;
+      const walk = new Uint8Array(n * n).fill(1);
+      const walls = [];
+      for ( let k = 0; k < 400; k++ ) {
+        const x = ((k * 7919) % 7800) + 100;
+        const y = ((k * 104729) % 7800) + 100;
+        walls.push([x, y, x + ((k % 2) ? 300 : 0), y + ((k % 2) ? 0 : 300)]);
+      }
+      const t0 = performance.now();
+      const bigNav = new NavGrid({cols: n, rows: n, cell: 50, x: 0, y: 0, walkable: walk, walls});
+      const tBuild = performance.now() - t0;
+      const t1 = performance.now();
+      findRooms(bigNav, {cellsPerSquare: 2});
+      const tRooms = performance.now() - t1;
+      ok(tRooms < 250 && tBuild < 1500, `rooms on an 80×80 map with 400 walls: ${Math.round(tRooms)} ms (grid ${Math.round(tBuild)} ms)`);
+    }
+
+    // (6) The brushes have guides (every click, drag and key, with buttons), draw the stroke while it is dragged,
+    //     and quick clicks are one undo step. (7) The overlay shows while a brush is in use.
+    {
+      const tools = {};
+      Hooks.callAll("kostisFlyingPaths.register", {registerSubmodule: () => {}, registerTool: t => { tools[t.name] = t; }});
+      const brushes = ["kapFloor", "kapWall", "kapErase"].map(n => tools[n]);
+      ok(brushes.every(t => {
+        const h = typeof t?.help === "function" ? t.help() : null;
+        const how = (h?.lines ?? []).map(l => l.how).join(" ");
+        const labels = (h?.actions ?? []).map(a => a.label).join(" ");
+        return h.intro && /How\.Click/.test(how) && /How\.Drag/.test(how) && /How\.RightClick/.test(how) && /How\.Undo/.test(how)
+          && /Scan/.test(labels) && /Guide\.Undo/.test(labels) && /Guide\.Clear/.test(labels) && /Guide\.Planner/.test(labels);
+      }), "each brush has a guide: click, drag, right-click and Ctrl+Z explained, with Scan, Undo, Clear hints and Planner buttons");
+      const floorTool = tools.kapFloor;
+      Overlay.planning = false;
+      Overlay.draw();
+      ok(overlayRoot.children.length === 0, "(no overlay without the planner or a brush)");
+      floorTool.canvas.activate();
+      const shown = overlayRoot.children.length;
+      ok(Overlay.enabled && shown > 0, "the map overlay shows while a brush is in use");
+      floorTool.canvas.dragStart({}, {x: 300, y: 600});
+      floorTool.canvas.dragMove({}, {x: 400, y: 600});
+      ok(overlayRoot.children.length === shown + 1, "the stroke shows while it is being dragged");
+      await floorTool.canvas.dragDrop({}, {x: 500, y: 600});
+      ok(overlayRoot.children.length === shown, "and is painted when it is let go");
+      PatrolPlanner.open();
+      PatrolPlanner.instance._onClose({});
+      ok(Overlay.enabled && overlayRoot.children.length > 0, "closing the planner while a brush is in use keeps the overlay");
+      floorTool.canvas.deactivate();
+      ok(!Overlay.enabled && overlayRoot.children.length === 0, "putting the brush away hides it");
+      await Hints.clear();
+      UndoStack.clear();
+      await floorTool.canvas.click({}, {x: 100, y: 100});
+      await floorTool.canvas.click({}, {x: 900, y: 900});
+      await floorTool.canvas.click({}, {x: 1700, y: 300});
+      ok(UndoStack.list().length === 1 && /×3/.test(UndoStack.peek().label), "quick brush clicks are one undo step");
+      await history.undo();
+      ok(!Hints.get(scene).floor.length, "which undoes them all");
+      UndoStack.clear();
+    }
+
+    // (11) The hub's maths, no copies; the hub version the guides need
+    {
+      const src = read(ROOT + "scripts/patrols.js", "utf8") + read(ROOT + "scripts/vision.js", "utf8");
+      ok(!/function mulberry32|function seedOf/.test(src), "the hub's seeded randomness and hash are used (no copies)");
+      const fnv = s => { let h = 0x811c9dc5; for ( let i = 0; i < s.length; i++ ) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return h >>> 0; };
+      ok(["goblin", "orc", "xYz123"].every(s => hubRng.hash32(s) === fnv(s)), "plans stay as they were (the hub's hash is the same)");
+      const manifest = JSON.parse(read(ROOT + "module.json", "utf8"));
+      ok(manifest.relationships.requires.find(r => r.id === "kostis-flying-paths")?.compatibility?.minimum === "1.4.0", "needs the hub 1.4.0 (tool guides, history merging)");
+    }
+  }
+
   // Removing
   const removed = await KAP.remove();
   ok(removed === 3 && !Object.keys(scene.flags[MOD].patrols ?? {}).length && ![...anims.values()].some(a => /Patrol/.test(a.name)), "removing patrols deletes their animations and records");
   const nw = await removeGeneratedWalls(scene);
   ok(nw === made.length && scene.walls.size === 0, "generated walls can be removed in one go");
+  // (9) Combat on a scene without patrols writes nothing to it
+  {
+    const w0 = writes.scene;
+    game.combats = [{started: true, scene: {id: "S1"}, combatants: []}];
+    await Behaviour.tick();
+    game.combats = [];
+    await Behaviour.tick();
+    ok(!("combatPaused" in (scene.flags[MOD] ?? {})) && (writes.scene === w0), "combat on a scene without patrols writes nothing to it");
+  }
 }
 
 /* ---------------- Visual check (written only when KAP_PREVIEW is set) ---------------- */

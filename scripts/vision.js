@@ -7,7 +7,10 @@
 // 4. The mask is cleaned like an image editor would: strong edge lines are cut, cracks closed, specks removed,
 //    small enclosed blots filled and unreachable islands dropped.
 //
-// Pure functions on typed arrays: no Foundry, no DOM, so it runs (and is tested) anywhere.
+// Pure functions on typed arrays: no Foundry, no DOM, so it runs (and is tested) anywhere. The seeded randomness of
+// the clustering is the hub's.
+
+import {hubMath} from "./const.js";
 
 /* -------------------------------------------- */
 /*  Colour                                      */
@@ -66,17 +69,6 @@ export function edgeStrength(P, W, H) {
 /*  Clustering                                  */
 /* -------------------------------------------- */
 
-function mulberry32(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6D2B79F5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 const AB_WEIGHT = 2;
 
 /**
@@ -85,7 +77,7 @@ const AB_WEIGHT = 2;
  */
 export function kmeans(lab, n, {k=8, iterations=14, seed=1, valid}={}) {
   const {L, A, B} = lab;
-  const rand = mulberry32(seed);
+  const rand = hubMath().mulberry32(seed);
   const idx = [];
   const want = Math.min(n, 24000);
   for ( let t = 0; idx.length < want && t < want * 4; t++ ) {

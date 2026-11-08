@@ -27,6 +27,10 @@ The planner shows what it found on the map (floor, rooms and doorways, proposed 
 
 **Fix mistakes** with the *Paint floor* and *Paint wall* brushes (click or drag on the map), then scan again. Hints are saved with the scene. To take hints away, right-click with either brush, use the *Erase hints* tool, or press **Ctrl+Z** to undo the last stroke. Sliders tune detail, colour tolerance, how dark counts as wall, and how strong a line must be to count as one.
 
+While a brush is in use, a guide at the bottom of the screen says what each click, drag and right-click does, and has buttons for everything: *Scan again*, *Undo*, *Clear hints* and *Planner*, plus checkboxes for what the map shows. The stroke shows as you drag it, the map overlay (floor, new walls, routes, hints) stays on while you paint, even with the planner closed, and quick clicks in a row are one undo step.
+
+The options a level was scanned with are kept with the scene. After a reload, on another level or when another GM scanned the map, the map is scanned again the same way when it is needed: once the scene is open and the browser has a moment (scenes with running patrols), when a door closes, or when a patrol needs a route.
+
 ## 2. Walls
 
 **Create walls** turns the floor's outline into straight wall segments, skipping any that duplicate walls you already have. Generated walls are flagged, so **Remove generated walls** takes them all away again without touching walls you drew yourself. Patrols always respect every movement wall, generated or hand-drawn, and closed doors. On a scene with several levels, the scan reads the level you are viewing, and its walls belong to that level.
@@ -62,13 +66,17 @@ Patrolling NPCs keep watch: a cone of vision in the direction they face, out to 
 - **Raise the alarm**: stops and stares, and patrols nearby come to investigate the spot.
 - **Ignore**: carries on.
 
-The GM sees a floating "!" above the NPC and gets a whisper ("Goblin spotted Valeros!"). Optionally the game pauses. Once the intruder has been out of sight for a while (12 s by default), the NPC walks back to its route (around walls) and carries on. If it can't find a way back (say a door was shut behind it), it stays put and you get a warning; it tries again every few seconds. NPCs only see intruders on their own level.
+The GM sees a floating "!" above the NPC and gets a whisper ("Goblin spotted Valeros!"). Optionally the game pauses: the NPC turns to look, and a chase starts when you resume the game. Once the intruder has been out of sight for a while (12 s by default), the NPC walks back to its route (around walls) and carries on. If it can't find a way back (say a door was shut behind it), it stays put and you get a warning; it tries again every few seconds. NPCs only see intruders on their own level.
+
+While the game is paused, patrolling NPCs stop where they are and nobody reacts; when it resumes they carry on (the time an NPC stays alert doesn't run meanwhile). NPCs you had paused yourself in the animator stay paused.
+
+**Levels**: each level is scanned on its own. A patrol is routed, re-routed and watched with the map of its own level: NPCs on a level you haven't viewed this session keep walking their patrols until you do. Switching levels doesn't interrupt chases or walks back.
 
 While there is combat on the scene, patrols hold still and nobody reacts, whoever started the combat. When it ends, NPCs walk back to their routes and resume (patrols you had stopped stay stopped). Walks that a reload or a scene change interrupted are cleaned up, and their NPCs head back to their routes.
 
 ## Undo
 
-**Ctrl+Z** (or the planner's Undo button) undoes painting and erasing hints, clearing hints, creating or removing generated walls, and generating or removing patrols. Undoing a regenerate brings back the patrols it replaced, already patrolling.
+**Ctrl+Z** (or the Undo button of the planner or of a brush's guide, or the hub's History window) undoes painting and erasing hints, clearing hints, creating or removing generated walls, and generating or removing patrols. Quick brush clicks in a row are one step. Undoing a regenerate brings back the patrols it replaced, already patrolling. Removing a patrol also ends any chase or walk back its NPCs were on.
 
 ## Macro API
 

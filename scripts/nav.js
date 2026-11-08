@@ -5,6 +5,16 @@
 const SQRT2 = Math.SQRT2;
 const DIRS = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, SQRT2], [1, -1, SQRT2], [-1, 1, SQRT2], [-1, -1, SQRT2]];
 
+/** The bit of each step direction in a cell's blocked mask, by (dr + 1) * 3 + (dc + 1). */
+const DIR_BIT = [1, 2, 4, 8, 0, 16, 32, 64, 128];
+
+/** Steps tested once per pair of neighbours (the opposite step is the same line). */
+const FORWARD = [[1, 0], [0, 1], [1, 1], [-1, 1]];
+
+/** Wall buckets are keyed by number: (row + OFFSET) * SPAN + (column + OFFSET). */
+const OFFSET = 32768;
+const SPAN = 65536;
+
 /** Do segments p1p2 and p3p4 intersect (touching counts)? */
 export function segmentsIntersect(x1, y1, x2, y2, x3, y3, x4, y4) {
   const d = ((x2 - x1) * (y4 - y3)) - ((y2 - y1) * (x4 - x3));
@@ -82,6 +92,8 @@ export class NavGrid {
     this.walkable = walkable;
     this.walls = walls;
     this.#bucketWalls();
+    // Which steps out of each cell cross a wall, worked out once: searches then test bits, not walls
+    this.blocked = this.#blockedSteps();
     this.clearance = this.#computeClearance();
   }
 
@@ -141,10 +153,26 @@ export class NavGrid {
 
   #buckets = null;
 
+  /** Bucket size in pixels (4×4 cells). */
+  #B = 1;
+
+  /** Each wall is tested once per crossing test: walls tested in the current one carry its stamp. */
+  #seen = null;
+
+  #stamp = 0;
+
+  /** How many wall-against-line tests have been made (for tests and diagnostics). */
+  wallTests = 0;
+
+  static #bucketKey(bx, by) {
+    return ((by + OFFSET) * SPAN) + (bx + OFFSET);
+  }
+
   /** Index each wall by the coarse buckets (4x4 cells) it crosses, for fast crossing tests. */
   #bucketWalls() {
-    const B = this.cell * 4;
+    const B = this.#B = this.cell * 4;
     this.#buckets = new Map();
+    this.#seen = new Uint32Array(this.walls.length);
     this.walls.forEach((w, wi) => {
       const [x0, y0, x1, y1] = w;
       const L = Math.hypot(x1 - x0, y1 - y0);
@@ -156,11 +184,12 @@ export class NavGrid {
         const by = Math.floor((y0 + ((y1 - y0) * t) - this.y) / B);
         for ( let dy = -1; dy <= 1; dy++ ) {
           for ( let dx = -1; dx <= 1; dx++ ) {
-            const k = `${bx + dx},${by + dy}`;
+            const k = NavGrid.#bucketKey(bx + dx, by + dy);
             if ( seen.has(k) ) continue;
             seen.add(k);
-            if ( !this.#buckets.has(k) ) this.#buckets.set(k, []);
-            this.#buckets.get(k).push(wi);
+            const list = this.#buckets.get(k);
+            if ( list ) list.push(wi);
+            else this.#buckets.set(k, [wi]);
           }
         }
       }
@@ -170,16 +199,27 @@ export class NavGrid {
   /** Does the straight move from a to b cross a wall? */
   crossesWall(ax, ay, bx, by) {
     if ( !this.walls.length ) return false;
-    const B = this.cell * 4;
+    const B = this.#B;
     const L = Math.hypot(bx - ax, by - ay);
     const steps = Math.max(1, Math.ceil(L / (B * 0.5)));
-    const tested = new Set();
+    if ( ++this.#stamp >= 0xFFFFFFFF ) {
+      this.#seen.fill(0);
+      this.#stamp = 1;
+    }
+    const stamp = this.#stamp;
+    const seen = this.#seen;
+    let last = -1;
     for ( let s = 0; s <= steps; s++ ) {
       const t = s / steps;
-      const k = `${Math.floor((ax + ((bx - ax) * t) - this.x) / B)},${Math.floor((ay + ((by - ay) * t) - this.y) / B)}`;
-      for ( const wi of this.#buckets.get(k) ?? [] ) {
-        if ( tested.has(wi) ) continue;
-        tested.add(wi);
+      const k = NavGrid.#bucketKey(Math.floor((ax + ((bx - ax) * t) - this.x) / B), Math.floor((ay + ((by - ay) * t) - this.y) / B));
+      if ( k === last ) continue;
+      last = k;
+      const list = this.#buckets.get(k);
+      if ( !list ) continue;
+      for ( const wi of list ) {
+        if ( seen[wi] === stamp ) continue;
+        seen[wi] = stamp;
+        this.wallTests++;
         const w = this.walls[wi];
         if ( segmentsIntersect(ax, ay, bx, by, w[0], w[1], w[2], w[3]) ) return true;
       }
@@ -187,7 +227,34 @@ export class NavGrid {
     return false;
   }
 
-  /** Can we step from cell i to neighbour j? */
+  /** For every cell, a bit per neighbour (DIR_BIT) whose straight step crosses a wall. */
+  #blockedSteps() {
+    const {cols, rows, walkable} = this;
+    const mask = new Uint8Array(cols * rows);
+    if ( !this.walls.length ) return mask;
+    const half = this.cell / 2;
+    for ( let r = 0; r < rows; r++ ) {
+      for ( let c = 0; c < cols; c++ ) {
+        const i = (r * cols) + c;
+        const ax = this.x + (c * this.cell) + half;
+        const ay = this.y + (r * this.cell) + half;
+        for ( const [dc, dr] of FORWARD ) {
+          const nc = c + dc;
+          const nr = r + dr;
+          if ( (nc < 0) || (nr < 0) || (nc >= cols) || (nr >= rows) ) continue;
+          const j = (nr * cols) + nc;
+          // Only steps onto the floor are ever taken
+          if ( !walkable[i] && !walkable[j] ) continue;
+          if ( !this.crossesWall(ax, ay, ax + (dc * this.cell), ay + (dr * this.cell)) ) continue;
+          mask[i] |= DIR_BIT[((dr + 1) * 3) + dc + 1];
+          mask[j] |= DIR_BIT[((1 - dr) * 3) + (1 - dc)];
+        }
+      }
+    }
+    return mask;
+  }
+
+  /** Can we step from cell i to neighbour j (dc, dr apart)? */
   canStep(i, j, dc, dr) {
     if ( !this.isWalkable(j) ) return false;
     // No squeezing diagonally between two blocked cells
@@ -196,9 +263,7 @@ export class NavGrid {
       const r = (i - c) / this.cols;
       if ( !this.isWalkable(this.index(c + dc, r)) || !this.isWalkable(this.index(c, r + dr)) ) return false;
     }
-    const a = this.center(i);
-    const b = this.center(j);
-    return !this.crossesWall(a.x, a.y, b.x, b.y);
+    return !(this.blocked[i] & DIR_BIT[((dr + 1) * 3) + dc + 1]);
   }
 
   /* -------------------------------------------- */
