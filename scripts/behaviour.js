@@ -4,8 +4,13 @@
 // back to its route (around walls) and carries on. Patrols hold still while there is combat on the scene, and while
 // the game is paused (they carry on when it resumes).
 //
-// Only the scene the active GM is viewing is watched (its map is the one drawn, and its scans are the ones made):
-// patrols on other scenes keep walking their routes, but nobody there notices anyone.
+// Patrols are watched on the scene the active GM is viewing and on every scene a player is viewing. The viewed
+// scene uses the canvas (its sight test, its map for scans). Elsewhere there is no canvas: sight is tested against
+// the scene's wall documents (sight.js), routes run on the floor its last scan kept with the scene and on its walls
+// and doors as they are now, and tokens are where the animator's playback puts them. A scene that was never scanned
+// still has its patrols walked and watched: an NPC there stops and stares instead of chasing, and walks back along
+// its own route. Scenes nobody is on are left alone (their walks are tidied up when someone is back), and what was
+// held in memory for them goes.
 //
 // Walks (a chase, a look at an alarm, the way back) are temporary animator animations, two per NPC at most: the
 // one it is walking stays as it is while the other is rewritten for the next stretch (a chase re-routes every
@@ -14,18 +19,32 @@
 import {ANIMATOR_ID, DEL, FLAGS_ONLY, FLAG_HELD, FLAG_PAUSED, FLAG_TEMP, HUB_ID, MODULE_ID, NO_HISTORY, RELAY_PATROLS,
   REPLACE} from "./const.js";
 import {Patroller} from "./patroller.js";
-import {Scanner} from "./scanner.js";
+import {Scanner, levelDoc, movementWalls} from "./scanner.js";
+import {Sight} from "./sight.js";
+import {centerOf, loadPose, poseOf} from "./pose.js";
+import {segmentsIntersect} from "./nav.js";
 
 const kaa = () => (game.modules.get(ANIMATOR_ID)?.active ? game.modules.get(ANIMATOR_ID).api : null);
 const setting = k => game.settings.get(MODULE_ID, k);
 const now = () => Date.now();
-const centerOf = d => {
-  const g = d.parent.dimensions.size;
-  return {x: d.x + ((d.width * g) / 2), y: d.y + ((d.height * g) / 2)};
-};
 
 /** The level a token stands on (v14 scene levels), or null. */
 export const levelOf = doc => doc?._source?.level ?? doc?.level ?? null;
+
+/**
+ * The level whose elevation range holds an elevation, for a token without a level of its own on a scene with
+ * levels (null when none does, or the scene has none).
+ */
+export function levelAt(scene, elevation) {
+  for ( const l of scene?.levels ?? [] ) {
+    const e = l?.elevation;
+    if ( Number.isFinite(e?.bottom) && Number.isFinite(e?.top) && (elevation >= e.bottom) && (elevation < e.top) ) return l.id;
+  }
+  return null;
+}
+
+/** The level a token sees on: its own, else the one its elevation is in. */
+const sightLevel = doc => levelOf(doc) ?? levelAt(doc.parent, Number(doc.elevation) || 0);
 
 /** Is a token on a level (tokens and scans without a level go with every level)? */
 export function onLevel(doc, levelId) {
@@ -95,8 +114,8 @@ export class Behaviour {
   /** When each NPC last turned to look at someone (turning is a token update: not many a second). */
   static #faced = new Map();
 
-  /** Pausing for or resuming after combat. */
-  static #combatBusy = false;
+  /** Scenes being paused for or resumed after combat. */
+  static #combatBusy = new Set();
 
   /** NPCs that could not find their way back (told once). */
   static #lostTold = new Set();
@@ -104,11 +123,16 @@ export class Behaviour {
   /** When the game was paused (the time an NPC stays alert doesn't run meanwhile). */
   static #pausedAt = null;
 
-  /** The scene whose patrols are being handled (a level switch keeps everything, a new scene starts afresh). */
+  /** The scene the canvas shows (a level switch keeps everything). */
   static #sceneId = null;
+
+  /** The scenes watched at the last tick (by id). */
+  static #watched = new Set();
 
   static start() {
     if ( this.#timer ) return;
+    // (Where walking NPCs are on scenes off the canvas)
+    loadPose().catch(() => null);
     this.#timer = setInterval(() => this.tick().catch(err => console.error(`${MODULE_ID} | behaviour`, err)), 300);
   }
 
@@ -139,44 +163,86 @@ export class Behaviour {
     return out;
   }
 
-  /** The canvas was drawn: a new scene starts afresh, another level of the same scene keeps every walk going. */
+  /**
+   * The scenes whose patrols are watched: the one the canvas shows (the active GM's, also while it is being drawn:
+   * a level switch keeps everything going), and every scene a player is viewing.
+   * @param {Scene|null} [viewed]   The scene on the canvas
+   */
+  static watchedScenes(viewed=(globalThis.canvas?.scene ?? null)) {
+    const out = new Map();
+    if ( viewed ) out.set(viewed.id, viewed);
+    for ( const u of game.users ?? [] ) {
+      if ( !u?.active || u.isGM || !u.viewedScene ) continue;
+      const scene = game.scenes?.get?.(u.viewedScene);
+      if ( scene && !out.has(scene.id) ) out.set(scene.id, scene);
+    }
+    return [...out.values()];
+  }
+
+  /** Is a scene watched (as of the last tick)? */
+  static watching(scene) {
+    return !!scene && ((scene === globalThis.canvas?.scene) || this.#watched.has(scene.id));
+  }
+
+  /**
+   * Nobody is on some scenes any more: what was held for them goes (their NPCs finish the walk they are on, and the
+   * walks are tidied up when someone is back), with the floors and walls kept in memory for them.
+   * @param {Set<string>} ids   The scenes still watched
+   */
+  static #letGo(ids) {
+    for ( const [id, st] of [...this.state] ) {
+      if ( st?.sceneId && ids.has(st.sceneId) ) continue;
+      this.state.delete(id);
+      this.#lostTold.delete(id);
+      this.#homeQueue.delete(id);
+      this.#faced.delete(id);
+    }
+    Scanner.keepOnly(ids);
+    Sight.keepOnly(ids);
+  }
+
+  /** The canvas was drawn: another level of the same scene keeps every walk going, and so do scenes players are on. */
   static canvasReady(scene) {
     if ( (scene?.id ?? null) === this.#sceneId ) return;
     this.#sceneId = scene?.id ?? null;
-    this.reset();
+    this.#letGo(new Set(this.watchedScenes(scene ?? null).map(s => s.id)));
   }
 
   /**
    * Does a wall block the line of sight between two points (with their elevations)? Tested with the walls of the
-   * watcher's own level: v14's test uses the viewed level's walls unless it is given one.
+   * watcher's own level: on the viewed scene with v14's sight test (it uses the viewed level's walls unless it is
+   * given one), on other scenes with their wall documents.
+   * @param {Scene} scene
    * @param {{x:number, y:number, elevation:number}} a
    * @param {{x:number, y:number, elevation:number}} b
-   * @param {Level|null} level
+   * @param {string|null} levelId
    */
-  static #blocked(a, b, level) {
+  static #blocked(scene, a, b, levelId) {
+    if ( (scene !== globalThis.canvas?.scene) || !canvas.ready ) return Sight.blocked(scene, a, b, levelDoc(scene, levelId));
     const backend = CONFIG.Canvas.polygonBackends?.sight;
     if ( !backend?.testCollision ) return false;
     const config = {type: "sight", mode: "any"};
+    const level = levelId ? (scene.levels?.get?.(levelId) ?? null) : null;
     if ( level ) config.level = level;
     return backend.testCollision({x: a.x, y: a.y, elevation: a.elevation}, {x: b.x, y: b.y, elevation: b.elevation}, config);
   }
 
   /** The nearest player character this NPC can see (on its own level), or null. */
   static spot(doc, patrol, intruders) {
-    const grid = doc.parent.dimensions.size;
-    const c = doc.object?.center ?? centerOf(doc);
-    const w = {x: c.x, y: c.y, dir: lookDirection(doc), elevation: Number(doc.elevation) || 0};
-    const level = levelOf(doc);
-    const levelDoc = level ? (doc.parent.levels?.get?.(level) ?? null) : null;
+    const scene = doc.parent;
+    const grid = scene.dimensions.size;
+    const pose = poseOf(doc);
+    const w = {x: pose.x, y: pose.y, dir: lookDirection(pose), elevation: Number(doc.elevation) || 0};
+    const level = sightLevel(doc);
     let best = null;
     let bd = Infinity;
     for ( const t of intruders ) {
-      const tl = levelOf(t);
+      const tl = sightLevel(t);
       if ( level && tl && (tl !== level) ) continue;
-      const center = t.object?.center ?? centerOf(t);
+      const center = centerOf(t);
       const tc = {x: center.x, y: center.y, elevation: Number(t.elevation) || 0};
-      if ( !canSee(w, tc, {range: patrol.range * grid, cone: patrol.cone, blocked: (a, b) => this.#blocked(a, b, levelDoc)}) ) continue;
-      const d = Math.hypot(tc.x - c.x, tc.y - c.y);
+      if ( !canSee(w, tc, {range: patrol.range * grid, cone: patrol.cone, blocked: (a, b) => this.#blocked(scene, a, b, level)}) ) continue;
+      const d = Math.hypot(tc.x - w.x, tc.y - w.y);
       if ( d < bd ) {
         bd = d;
         best = {doc: t, at: tc, distance: d};
@@ -185,21 +251,45 @@ export class Behaviour {
     return best;
   }
 
-  /**
-   * Is this NPC handled here? Routes need the scan of the NPC's level: the viewed level, or one scanned earlier in
-   * this session (an NPC on a level never viewed keeps walking its patrol).
-   */
-  static #handles(doc) {
-    const level = levelOf(doc);
-    const viewed = canvas.level?.id ?? null;
-    if ( !level || !viewed || (level === viewed) ) return true;
-    return !!Scanner.get(doc.parent, level);
+  /** One round of watching, on every scene watched (active GM). */
+  static async tick() {
+    if ( !game.users.activeGM?.isSelf ) return;
+    const scenes = this.watchedScenes();
+    const ids = new Set(scenes.map(s => s.id));
+    const arrived = scenes.filter(s => !this.#watched.has(s.id));
+    if ( arrived.length || (ids.size !== this.#watched.size) ) {
+      this.#watched = ids;
+      this.#letGo(ids);
+      // Someone is on a scene off the canvas: walks left there are tidied up and routes checked (the viewed scene
+      // has that done when it is drawn)
+      for ( const scene of arrived ) if ( scene !== globalThis.canvas?.scene ) await this.#arrive(scene);
+    }
+    for ( const scene of scenes ) {
+      // (The canvas is being drawn: its scene waits until it is ready)
+      if ( (scene === globalThis.canvas?.scene) && !canvas.ready ) continue;
+      await this.#tickScene(scene);
+    }
   }
 
-  /** One round of watching. */
-  static async tick() {
-    if ( !game.users.activeGM?.isSelf || !canvas?.ready ) return;
-    const scene = canvas.scene;
+  /**
+   * Someone is on a scene off the canvas: walks a reload or an earlier visit left behind are tidied up, and its
+   * patrols are routed around any door closed meanwhile (on the floor its last scan kept).
+   */
+  static async #arrive(scene) {
+    if ( !Patroller.hasActive(scene) ) return;
+    try {
+      await this.sweep(scene);
+      for ( const level of Patroller.levels(scene) ) {
+        const r = await Scanner.ensure(scene, level);
+        if ( r ) await Patroller.replan(scene, r);
+      }
+    } catch(err) {
+      console.error(`${MODULE_ID} | ${scene.name ?? scene.id}`, err);
+    }
+  }
+
+  /** One round of watching on a scene. */
+  static async #tickScene(scene) {
     const all = Patroller.list(scene);
     // A scene without patrols has nothing to hold for combat (and nothing is written to it)
     if ( !all.length && !Array.isArray(scene.getFlag(MODULE_ID, FLAG_PAUSED)) ) return;
@@ -217,7 +307,7 @@ export class Behaviour {
       for ( const id of p.tokens ) {
         if ( this.#busy.has(id) ) continue;
         const doc = scene.tokens.get(id);
-        if ( !doc || !this.#handles(doc) ) continue;
+        if ( !doc ) continue;
         // Asked to walk back while it was busy: now it does
         if ( this.#homeQueue.get(id) === scene.id ) {
           this.#homeQueue.delete(id);
@@ -259,7 +349,8 @@ export class Behaviour {
           st.intruder = seen.doc.id;
           if ( (st.mode === "chase") && (t - (st.routed ?? 0) > 1500) ) {
             const moved = !st.chasedTo || (Math.hypot(seen.at.x - st.chasedTo.x, seen.at.y - st.chasedTo.y) > doc.parent.dimensions.size * 1.5);
-            if ( moved ) await this.#chase(doc, p, seen.at, st);
+            // (No way there, or no floor to route on: it keeps an eye on them)
+            if ( moved && (await this.#chase(doc, p, seen.at, st) === false) && !st.walking ) await this.#face(doc, seen.at, {throttle: true});
           } else if ( st.mode === "alert" ) await this.#face(doc, seen.at, {throttle: true});
         } else if ( t - (st.lastSeen ?? st.since) > setting("alertSeconds") * 1000 ) {
           await this.#returnToRoute(doc, p, st);
@@ -303,10 +394,14 @@ export class Behaviour {
     if ( setting("pauseOnSpot") && !game.paused ) game.togglePause(true, {broadcast: true});
     // While the game is paused the NPC only turns to look (the chase starts when it resumes)
     const chasing = chase && !game.paused;
-    if ( !chasing ) await api.stop([doc.id], {mode: "here"});
+    if ( !chasing ) await api.stop([doc.id], {mode: "here", scene: doc.parent});
     if ( this.state.get(doc.id) !== st ) return;
     if ( chasing ) {
-      if ( !await this.#chase(doc, p, seen.at, st) ) await api.stop([doc.id], {mode: "here"});
+      // (No way there, or a scene never scanned: it stops and stares instead)
+      if ( !await this.#chase(doc, p, seen.at, st) && (this.state.get(doc.id) === st) ) {
+        await api.stop([doc.id], {mode: "here", scene: doc.parent});
+        await this.#face(doc, seen.at);
+      }
     } else await this.#face(doc, seen.at);
     if ( p.response === "alarm" ) await this.#alarm(doc, seen.at);
   }
@@ -323,14 +418,14 @@ export class Behaviour {
         if ( (id === caller.id) || this.#busy.has(id) ) continue;
         const doc = scene.tokens.get(id);
         const st = this.state.get(id);
-        if ( !doc || (st && (st.mode !== "patrol")) || !onLevel(doc, level) || !this.#handles(doc) ) continue;
+        if ( !doc || (st && (st.mode !== "patrol")) || !onLevel(doc, level) ) continue;
         const c = centerOf(doc);
         if ( Math.hypot(c.x - at.x, c.y - at.y) > radius ) continue;
         this.#busy.add(id);
         try {
           const s = {mode: "investigate", since: now(), lastSeen: now(), patrol: p.animId, sceneId: scene.id, goal: {x: at.x, y: at.y}};
           this.state.set(id, s);
-          await kaa()?.stop([id], {mode: "here"});
+          await kaa()?.stop([id], {mode: "here", scene});
           this.#exclaim(doc, "?");
           await this.#investigate(doc, p, s);
         } finally {
@@ -342,7 +437,9 @@ export class Behaviour {
 
   static async #investigate(doc, p, st) {
     if ( !st.goal ) return;
-    await this.#walk(doc, p, st.goal, st, {speed: 1.5, stopShort: 1.5, label: "KAP.Temp.Investigate"});
+    const started = await this.#walk(doc, p, st.goal, st, {speed: 1.5, stopShort: 1.5, label: "KAP.Temp.Investigate"});
+    // (No way there, or no floor to route on: it looks that way)
+    if ( (started === false) && (this.state.get(doc.id) === st) ) await this.#face(doc, st.goal);
   }
 
   /** @returns {Promise<boolean|null>}  As #walk */
@@ -372,7 +469,7 @@ export class Behaviour {
     // (Stopped, removed or handled otherwise while the map was being scanned)
     if ( !scan || (this.state.get(doc.id) !== st) ) return false;
     const nav = scan.nav;
-    const from = doc.object?.center ?? centerOf(doc);
+    const from = centerOf(doc);
     // (A chase searches a limited area: an intruder far away is given up on rather than searched for at length)
     const pts = nav.route(from, to, st.mode === "chase" ? {maxNodes: CHASE_SEARCH} : {});
     if ( !pts?.length ) return false;
@@ -397,6 +494,17 @@ export class Behaviour {
       }
       if ( pts.length < 2 ) return false;
     }
+    return this.#walkPath(doc, p, st, pts, {speed, label});
+  }
+
+  /**
+   * Walk along points (a temporary animation).
+   * @returns {Promise<boolean>}  Whether the walk started
+   */
+  static async #walkPath(doc, p, st, pts, {speed=1, label}) {
+    const api = kaa();
+    if ( !api ) return false;
+    const scene = doc.parent;
     const base = api.getAnimation(p.animId, scene)?.motion.speed ?? 1;
     const data = {
       name: `${game.i18n.localize(label)}: ${doc.name}`,
@@ -412,7 +520,7 @@ export class Behaviour {
       await this.#deleteWalk(scene, anim.id);
       return false;
     }
-    await api.play(anim.id, [doc.id]);
+    await api.play(anim.id, [doc.id], {scene});
     st.temp = anim.id;
     // Stopped or removed meanwhile: that walk is over before it began
     if ( this.state.get(doc.id) !== st ) {
@@ -451,6 +559,48 @@ export class Behaviour {
     return anim;
   }
 
+  /**
+   * The way back to the start of a patrol's own route, along that route (it never crosses a wall), for a scene with
+   * no floor to route on. From where the NPC stands to the nearest point of the route it can walk to straight, then
+   * along the route whichever way is shorter. Null when the route is out of reach.
+   */
+  static #alongRoute(doc, anim) {
+    const scene = doc.parent;
+    const nodes = [];
+    for ( const st of anim?.steps ?? [] ) {
+      const s = st.shape;
+      for ( const q of (s?.type === "path" ? (s.nodes ?? []) : [s]) ) {
+        if ( !Number.isFinite(q?.x) || !Number.isFinite(q?.y) ) continue;
+        const last = nodes.at(-1);
+        if ( !last || (Math.hypot(last.x - q.x, last.y - q.y) > 0.5) ) nodes.push({x: q.x, y: q.y});
+      }
+    }
+    if ( !nodes.length ) return null;
+    const from = centerOf(doc);
+    const walls = movementWalls(scene, levelDoc(scene, levelOf(doc)));
+    const clear = q => !walls.some(w => segmentsIntersect(from.x, from.y, q.x, q.y, w[0], w[1], w[2], w[3]));
+    const reach = scene.dimensions.size * 3;
+    let k = -1;
+    let bd = Infinity;
+    nodes.forEach((q, i) => {
+      const d = Math.hypot(q.x - from.x, q.y - from.y);
+      if ( (d < bd) && (d <= reach) && clear(q) ) {
+        bd = d;
+        k = i;
+      }
+    });
+    if ( k < 0 ) return null;
+    const length = list => list.reduce((sum, q, i) => (i ? sum + Math.hypot(q.x - list[i - 1].x, q.y - list[i - 1].y) : 0), 0);
+    // (A route is a closed tour: its end is its start, so going on ahead gets there too)
+    const ahead = nodes.slice(k);
+    const back = nodes.slice(0, k + 1).reverse();
+    const closed = Math.hypot(nodes.at(-1).x - nodes[0].x, nodes.at(-1).y - nodes[0].y) < 1;
+    const way = closed && (nodes.length > 1) && (length(ahead) < length(back)) ? ahead : back;
+    const pts = [{x: from.x, y: from.y}, ...way];
+    if ( (pts.length > 1) && (Math.hypot(pts[1].x - from.x, pts[1].y - from.y) < 0.5) ) pts.splice(1, 1);
+    return pts.length > 1 ? pts : null;
+  }
+
   /** Lost them: walk back to the start of the route. */
   static async #returnToRoute(doc, p, st) {
     const api = kaa();
@@ -469,27 +619,34 @@ export class Behaviour {
       st.deferred = true;
       return;
     }
-    const c = doc.object?.center ?? centerOf(doc);
+    const c = centerOf(doc);
     if ( Math.hypot(c.x - home.x, c.y - home.y) < 2 ) {
       st.deferred = false;
-      await api.stop([doc.id], {mode: "here"});
+      await api.stop([doc.id], {mode: "here", scene: doc.parent});
       st.walking = true;
       return;
     }
-    // The walk back takes over from whatever it was doing (no stop first: one update fewer)
-    const started = await this.#walk(doc, p, home, st, {speed: 1, stopShort: 0, label: "KAP.Temp.Return"});
+    // The walk back takes over from whatever it was doing (no stop first: one update fewer). Without a floor to
+    // route on (a scene never scanned) it goes back along its own route.
+    const scan = await Scanner.forToken(doc);
+    if ( this.state.get(doc.id) !== st ) return;
+    st.deferred = false;
+    const along = scan ? null : this.#alongRoute(doc, anim);
+    const started = scan ? await this.#walk(doc, p, home, st, {speed: 1, stopShort: 0, label: "KAP.Temp.Return"})
+      : (along ? await this.#walkPath(doc, p, st, along, {speed: 1, label: "KAP.Temp.Return"}) : false);
     if ( started ) {
       this.#lostTold.delete(doc.id);
       return;
     }
     if ( (started === null) || (this.state.get(doc.id) !== st) ) return;
     // No way back: stay put (never cut through walls) and tell the GM once
-    await api.stop([doc.id], {mode: "here"});
+    await api.stop([doc.id], {mode: "here", scene: doc.parent});
     st.mode = "lost";
     st.since = now();
     if ( !this.#lostTold.has(doc.id) ) {
       this.#lostTold.add(doc.id);
-      ui.notifications.warn(game.i18n.format("KAP.Warn.NoWayBack", {name: doc.name}));
+      const why = scan ? "KAP.Warn.NoWayBack" : "KAP.Warn.NoWayBackNoScan";
+      ui.notifications.warn(game.i18n.format(why, {name: doc.name, scene: doc.parent.name ?? ""}));
     }
   }
 
@@ -522,7 +679,7 @@ export class Behaviour {
     await this.#cleanupTemp(st);
     if ( this.state.get(doc.id) !== st ) return;
     this.state.delete(doc.id);
-    await kaa()?.play(p.animId, [doc.id]);
+    await kaa()?.play(p.animId, [doc.id], {scene: doc.parent});
     if ( game.paused ) await this.hold(doc.parent, [doc.id]);
   }
 
@@ -564,23 +721,22 @@ export class Behaviour {
   }
 
   /**
-   * Temporary walks left on a scene by a reload or a scene change: delete them, and send their NPCs (if their patrol
-   * is on) back to their routes.
+   * Temporary walks left on a scene by a reload, a scene change or everyone leaving it: delete them, and send their
+   * NPCs (if their patrol is on) back to their routes.
    */
   static async sweep(scene=canvas.scene) {
     if ( !scene || !game.users.activeGM?.isSelf ) return;
     const temps = scene.getFlag(MODULE_ID, FLAG_TEMP) ?? {};
     const live = new Set([...this.state.values()].flatMap(s => [...(s.temps ?? []), s.temp]).filter(Boolean));
-    // (NPCs on a level this client has no scan of are left until that level is viewed: they need its map to get home)
-    const stale = Object.entries(temps).filter(([animId, tokenId]) => !live.has(animId)
-      && ((scene !== canvas.scene) || !scene.tokens.has(tokenId) || this.#handles(scene.tokens.get(tokenId))));
+    const stale = Object.entries(temps).filter(([animId]) => !live.has(animId));
     if ( !stale.length ) return;
     const api = kaa();
     const tokens = [...new Set(stale.map(([, tokenId]) => tokenId))].filter(id => scene.tokens.has(id));
-    if ( api && tokens.length ) await api.stop(tokens, {mode: "here"});
+    if ( api && tokens.length ) await api.stop(tokens, {mode: "here", scene});
     for ( const [animId] of stale ) if ( api?.getAnimation(animId, scene) ) await api.deleteAnimation(animId, {scene});
     await scene.update({flags: {[MODULE_ID]: {[FLAG_TEMP]: Object.fromEntries(stale.map(([id]) => [id, DEL()]))}}}, FLAGS_ONLY);
-    if ( scene !== canvas.scene ) return;
+    // (Nobody is there: they walk home when someone is)
+    if ( !this.watching(scene) ) return;
     for ( const id of tokens ) {
       const p = Patroller.of(id, scene);
       const doc = scene.tokens.get(id);
@@ -593,7 +749,7 @@ export class Behaviour {
    * while it keeps watching someone (`throttle`) it turns at most once a second, and only for a turn of 15° or more.
    */
   static async #face(doc, at, {throttle=false}={}) {
-    const c = doc.object?.center ?? centerOf(doc);
+    const c = centerOf(doc);
     const deg = Math.toDegrees(Math.atan2(at.y - c.y, at.x - c.x)) - 90;
     const rotation = ((deg % 360) + 360) % 360;
     const turn = turnBetween(rotation, doc.rotation ?? 0);
@@ -714,21 +870,21 @@ export class Behaviour {
    * @returns {Promise<boolean>}  Whether the scene is in combat (no watching)
    */
   static async #combat(scene) {
-    if ( this.#combatBusy ) return true;
+    if ( this.#combatBusy.has(scene.id) ) return true;
     const fighting = setting("pauseInCombat") && combatOn(scene);
     // An empty list still means "held for combat" (nothing was running)
     const paused = scene.getFlag(MODULE_ID, FLAG_PAUSED);
     if ( fighting === Array.isArray(paused) ) return fighting;
     // Nothing to hold on a scene without patrols
     if ( fighting && !Patroller.list(scene).length ) return true;
-    this.#combatBusy = true;
+    this.#combatBusy.add(scene.id);
     try {
       if ( fighting ) await this.#pauseForCombat(scene);
       else await this.#resumeAfterCombat(scene, paused);
     } catch(err) {
       console.error(`${MODULE_ID} | combat`, err);
     } finally {
-      this.#combatBusy = false;
+      this.#combatBusy.delete(scene.id);
     }
     return fighting;
   }
@@ -739,16 +895,16 @@ export class Behaviour {
     const running = Patroller.list(scene).filter(p => p.exists && Patroller.isActive(p, scene)).map(p => p.animId);
     await scene.update({flags: {[MODULE_ID]: {[FLAG_PAUSED]: running}}}, FLAGS_ONLY);
     const tokens = Patroller.list(scene).flatMap(p => p.tokens).filter(id => scene.tokens.has(id));
-    await this.forget([...this.state.keys()]);
-    if ( api && tokens.length ) await api.stop(tokens, {mode: "here"});
+    // (The NPCs of this scene: other scenes carry on)
+    await this.forget([...this.state].filter(([id, st]) => (st?.sceneId === scene.id) || tokens.includes(id)).map(([id]) => id));
+    if ( api && tokens.length ) await api.stop(tokens, {mode: "here", scene});
   }
 
   static async #resumeAfterCombat(scene, paused) {
     await scene.update({flags: {[MODULE_ID]: {[FLAG_PAUSED]: DEL()}}}, FLAGS_ONLY);
-    if ( scene !== canvas.scene ) return;
     const ids = (Array.isArray(paused) ? paused : []).filter(id => id && Patroller.list(scene).some(p => (p.animId === id) && p.exists && (p.active !== false)));
     // Everyone walks back to their route (around walls) before carrying on
-    if ( ids.length ) await Patroller.start(ids, {walkHome: true});
+    if ( ids.length ) await Patroller.start(ids, {walkHome: true, scene});
   }
 }
 

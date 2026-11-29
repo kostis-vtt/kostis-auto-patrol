@@ -72,11 +72,13 @@ Patrolling NPCs keep watch: a cone of vision in the direction they face, out to 
 
 The GM sees a floating "!" above the NPC and gets a whisper ("Goblin spotted Valeros!"). Optionally the game pauses: the NPC turns to look, and a chase starts when you resume the game. Once the intruder has been out of sight for a while (12 s by default), the NPC walks back to its route (around walls) and carries on. If it can't find a way back (say a door was shut behind it), it stays put and you get a warning; it tries again every few seconds. NPCs only see intruders on their own level, through that level's walls, at their elevations.
 
-**Only the scene the active GM is viewing is watched.** Its map is the one drawn, so it is the one scanned: patrols on other scenes keep walking their routes, but nobody there notices anyone, chases or re-routes around a closed door until the active GM views that scene.
+**Patrols keep watch on every scene a player is viewing**, and on the one the active GM is viewing. A scene nobody is on is left alone: its patrols keep walking, and when someone is back, walks left there are tidied up and closed doors routed around.
+
+Only the map on the canvas can be scanned, so the floor a scan finds is kept with the scene (a big one in a file in the hub's storage). On a scene the active GM isn't viewing, sight is tested against the scene's walls (doors, levels, one-way walls, windows), and routes run on that kept floor and the walls and doors as they are now. A scene never scanned, or whose map, floor tiles, hints or scan options changed since, has no floor to route on: its patrols still walk and keep watch, an NPC there stops and stares instead of chasing, and it walks back along its own route. The planner's *Behaviour* tab names those scenes: open each once (it is scanned, and its floor kept).
 
 While the game is paused, patrolling NPCs stop where they are and nobody reacts; when it resumes they carry on (the time an NPC stays alert doesn't run meanwhile). NPCs you had paused yourself in the animator stay paused.
 
-**Levels**: each level is scanned on its own. A patrol is routed, re-routed and watched with the map of its own level: NPCs on a level you haven't viewed this session keep walking their patrols until you do. Switching levels doesn't interrupt chases or walks back.
+**Levels**: each level is scanned on its own, and its floor kept with the scene. A patrol is routed, re-routed and watched with the map and walls of its own level, viewed or not. Switching levels doesn't interrupt chases or walks back.
 
 While there is combat on the scene, patrols hold still and nobody reacts, whoever started the combat. When it ends, NPCs walk back to their routes and resume (patrols you had stopped stay stopped). Walks that a reload or a scene change interrupted are cleaned up, and their NPCs head back to their routes.
 
@@ -114,6 +116,10 @@ The tests run with plain Node, with Foundry mocked: run each file in `tests/` wi
 `node tests/kap.test.mjs`). Some load Handlebars and PIXI from a local Foundry install: set `FOUNDRY_APP` to its `resources/app`
 folder if Foundry isn't installed in `C:/Program Files/Foundry Virtual Tabletop`. The family's other modules are
 expected in folders next to this one.
+
+Every text the module shows (the planner, notifications, chat messages, the brushes' guides) comes from
+`lang/en.json`: a translation is a copy of it, listed under `languages` in `module.json`. The tests check that every
+key used is there and that the planner's template has no text of its own.
 
 To release a version: set it in `module.json`, add a `## <version>` section to `CHANGELOG.md`, commit, and push a tag
 `v<version>`. GitHub Actions builds `module.zip` and publishes the release. The manifest URL of the latest version is

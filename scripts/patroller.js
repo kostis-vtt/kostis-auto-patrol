@@ -5,6 +5,7 @@ import {ANIMATOR_ID, DEL, FLAGS_ONLY, FLAG_PATROLS, HUB_ID, MODULE_ID, RELAY_PAT
 import {CELLS_PER_SQUARE, Scanner} from "./scanner.js";
 import {patrolAnimation, planWaypoints, routeLegs, squads} from "./patrols.js";
 import {Behaviour, levelOf, onLevel} from "./behaviour.js";
+import {centerOf} from "./pose.js";
 
 const kaa = () => {
   const m = game.modules.get(ANIMATOR_ID);
@@ -101,6 +102,17 @@ export class Patroller {
   /** The patrol a token belongs to, if any. */
   static of(tokenId, scene=canvas.scene) {
     return this.list(scene).find(p => p.tokens.includes(tokenId)) ?? null;
+  }
+
+  /** The levels a scene's patrols that are on walk (by their first NPC; null: no level). */
+  static levels(scene=canvas.scene) {
+    const out = new Set();
+    for ( const p of this.list(scene) ) {
+      if ( !p.exists || !this.isActive(p, scene) ) continue;
+      const leader = p.tokens.map(id => scene.tokens.get(id)).find(Boolean);
+      if ( leader ) out.add(levelOf(leader));
+    }
+    return [...out];
   }
 
   /** Does a scene have patrols that are on? */
@@ -254,7 +266,8 @@ export class Patroller {
       for ( const id of p.tokens ) {
         const doc = scene.tokens.get(id);
         if ( !doc ) continue;
-        const c = center(doc);
+        // (Where it is now: on a scene off the canvas, where the animator has walked it)
+        const c = centerOf(doc);
         const away = home && (Math.hypot(c.x - home.x, c.y - home.y) > grid * 0.75);
         // NPCs away from their route walk back around walls (scanning the map first if it hasn't been yet):
         // the animator alone would take the straight line, through walls
@@ -289,7 +302,7 @@ export class Patroller {
    * @param {User} user   Who asked
    */
   static async onRelay({action, sceneId, animIds, tokenIds, walkHome=true}={}, user) {
-    if ( !user?.isGM ) throw new Error("Only a GM can start or stop patrols");
+    if ( !user?.isGM ) throw new Error(game.i18n.localize("KAP.Error.GMOnly"));
     if ( action === "forget" ) return Behaviour.forget(Array.isArray(tokenIds) ? tokenIds : []);
     const scene = game.scenes.get(sceneId);
     if ( !scene ) throw new Error(`no scene ${sceneId}`);
@@ -348,7 +361,7 @@ export class Patroller {
       const all = this.waypoints(p, anim);
       if ( !all.length ) continue;
       // The waypoints its NPCs can walk to from where they stand
-      const at = leader ? center(leader) : all[0];
+      const at = leader ? centerOf(leader) : all[0];
       const startCell = nav.nearestWalkable(at.x, at.y);
       const reach = startCell >= 0 ? nav.reachable(startCell) : null;
       const ok = reach ? all.filter(w => {

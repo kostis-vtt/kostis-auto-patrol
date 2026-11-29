@@ -241,7 +241,21 @@ ok(groups.length === 3 && groups.some(g => g.length === 2), "the two orcs standi
   }
   class TokenD extends Doc {
     constructor(parent, data) { super(parent, {width: 1, height: 1, rotation: 0, disposition: -1, hidden: false, texture: {src: "icons/svg/mystery-man.svg"}, ...data}, "Token"); }
-    get object() { return {center: {x: this.x + 50, y: this.y + 50}, document: this}; }
+    // As Foundry: a token has a placeable only while its scene is the one on the canvas
+    get object() { return (this.parent === globalThis.canvas?.scene) ? {center: {x: this.x + 50, y: this.y + 50}, document: this} : null; }
+  }
+  // As Foundry's WallDocument: its levels are a set (none: every level), doors have a state, one-way walls a direction
+  class WallD extends Doc {
+    constructor(parent, data) {
+      super(parent, {dir: 0, door: 0, ds: 0, light: 20, sound: 20, threshold: {light: null, sight: null, sound: null, attenuation: false}, ...data}, "Wall");
+      this.levels = new Set(data.levels ?? []);
+    }
+    includedInLevel(level) {
+      if ( !this.levels.size ) return true;
+      const id = typeof level === "string" ? level : level?.id;
+      return this.levels.has(id);
+    }
+    toObject() { const o = super.toObject(); o.levels = [...this.levels]; return o; }
   }
   /** Every scene update made ({changes, options}), to check how they are made. */
   const sceneUpdates = [];
@@ -263,7 +277,7 @@ ok(groups.length === 3 && groups.some(g => g.length === 2), "the two orcs standi
       return this;
     },
     async createEmbeddedDocuments(type, data, options) {
-      const docs = data.map(d => (type === "Wall" ? new Doc(this, d, "Wall") : new TokenD(this, d)));
+      const docs = data.map(d => (type === "Wall" ? new WallD(this, d) : new TokenD(this, d)));
       for ( const d of docs ) { (type === "Wall" ? this.walls : this.tokens).set(d.id, d); Hooks.callAll(`create${type}`, d, options); }
       this.lastOptions = options;
       return docs;
@@ -285,6 +299,10 @@ ok(groups.length === 3 && groups.some(g => g.length === 2), "the two orcs standi
   const {buildShape: realBuild} = await import(pathToFileURL(MODS + "kostis-actual-animator/scripts/shapes.js").href);
   const {normalizeShape} = await import(pathToFileURL(MODS + "kostis-actual-animator/scripts/shapes.js").href);
   const anims = new Map();
+  /** Which scene each animation lives on (the animator keeps them in its scene's flags); none: the first scene. */
+  const animScene = new Map();
+  const sceneOf = o => o?.scene ?? globalThis.canvas?.scene ?? scene;
+  const onScene = (id, sc) => anims.has(id) && ((animScene.get(id) ?? "S1") === (sc ?? sceneOf()).id);
   const plays = [];
   const stops = [];
   let an = 0;
@@ -292,14 +310,15 @@ ok(groups.length === 3 && groups.some(g => g.length === 2), "the two orcs standi
   const writes = {scene: 0, token: 0};
   // The animator 1.6 writes another module's scene flags given with an animation in the same scene update
   const sceneFlags = o => {
-    if ( o?.sceneFlags ) applyChanges(scene.flags, o.sceneFlags);
-    Hooks.callAll("updateScene", scene, {flags: {[KAA]: {animations: {}}, ...(o?.sceneFlags ?? {})}}, {}, "gm");
+    const sc = sceneOf(o);
+    if ( o?.sceneFlags ) applyChanges(sc.flags, o.sceneFlags);
+    Hooks.callAll("updateScene", sc, {flags: {[KAA]: {animations: {}}, ...(o?.sceneFlags ?? {})}}, {}, "gm");
   };
   const kaaApi = {
-    createAnimation: async (data, o) => { writes.scene++; sceneFlags(o); const id = (data.id && !anims.has(data.id)) ? data.id : `A${++an}`; const a = {...structuredClone(data), id, steps: data.steps.map(s => ({...s, shape: normalizeShape(s.shape)}))}; anims.set(id, a); return a; },
-    getAnimation: id => anims.get(id) ?? null,
+    createAnimation: async (data, o) => { writes.scene++; sceneFlags(o); const id = (data.id && !anims.has(data.id)) ? data.id : `A${++an}`; const a = {...structuredClone(data), id, steps: data.steps.map(s => ({...s, shape: normalizeShape(s.shape)}))}; anims.set(id, a); animScene.set(id, sceneOf(o).id); return a; },
+    getAnimation: (id, sc) => (onScene(id, sc) ? anims.get(id) : null),
     updateAnimation: async (id, changes, o) => {
-      const a = anims.get(id);
+      const a = onScene(id, o?.scene) ? anims.get(id) : null;
       if ( !a ) return null;
       writes.scene++; sceneFlags(o);
       const copy = structuredClone(a);
@@ -308,11 +327,11 @@ ok(groups.length === 3 && groups.some(g => g.length === 2), "the two orcs standi
       anims.set(id, next);
       return next;
     },
-    deleteAnimation: async (id, o) => { writes.scene++; sceneFlags(o); for ( const d of scene.tokens.values() ) if ( d.flags[KAA]?.playback?.anim === id ) { writes.token++; delete d.flags[KAA].playback; } anims.delete(id); },
-    play: async (id, tokens) => { writes.token++; plays.push({id, tokens: [...tokens]}); for ( const t of tokens ) { const d = scene.tokens.get(t); if ( d ) { d.flags[KAA] ??= {}; d.flags[KAA].playback = {anim: id, paused: false}; } } Hooks.callAll(`${KAA}.started`, scene, anims.get(id), tokens.map(t => scene.tokens.get(t))); },
-    stop: async (tokens, opts) => { if ( tokens.some(t => scene.tokens.get(t)?.flags?.[KAA]?.playback) ) writes.token++; stops.push({tokens: [...tokens], opts}); for ( const t of tokens ) delete scene.tokens.get(t)?.flags?.[KAA]?.playback; },
-    pause: async tokens => { writes.token++; for ( const t of tokens ) { const pb = scene.tokens.get(t)?.flags?.[KAA]?.playback; if ( pb ) pb.paused = true; } },
-    resume: async tokens => { writes.token++; for ( const t of tokens ) { const pb = scene.tokens.get(t)?.flags?.[KAA]?.playback; if ( pb ) pb.paused = false; } },
+    deleteAnimation: async (id, o) => { const sc = sceneOf(o); if ( !onScene(id, sc) ) return; writes.scene++; sceneFlags(o); for ( const d of sc.tokens.values() ) if ( d.flags[KAA]?.playback?.anim === id ) { writes.token++; delete d.flags[KAA].playback; } anims.delete(id); animScene.delete(id); },
+    play: async (id, tokens, o) => { const sc = sceneOf(o); if ( !onScene(id, sc) ) return []; writes.token++; plays.push({id, tokens: [...tokens], scene: sc.id}); for ( const t of tokens ) { const d = sc.tokens.get(t); if ( d ) { d.flags[KAA] ??= {}; d.flags[KAA].playback = {anim: id, paused: false}; } } Hooks.callAll(`${KAA}.started`, sc, anims.get(id), tokens.map(t => sc.tokens.get(t))); },
+    stop: async (tokens, opts) => { const sc = sceneOf(opts); if ( tokens.some(t => sc.tokens.get(t)?.flags?.[KAA]?.playback) ) writes.token++; stops.push({tokens: [...tokens], opts, scene: sc.id}); for ( const t of tokens ) delete sc.tokens.get(t)?.flags?.[KAA]?.playback; },
+    pause: async (tokens, o) => { const sc = sceneOf(o); writes.token++; for ( const t of tokens ) { const pb = sc.tokens.get(t)?.flags?.[KAA]?.playback; if ( pb ) pb.paused = true; } },
+    resume: async (tokens, o) => { const sc = sceneOf(o); writes.token++; for ( const t of tokens ) { const pb = sc.tokens.get(t)?.flags?.[KAA]?.playback; if ( pb ) pb.paused = false; } },
     internals: {buildShape: realBuild}
   };
   const settings = new Map(Object.entries({watch: true, alertSeconds: 12, chaseSpeed: 1.8, alarmRadius: 12, whisper: true, pauseOnSpot: false, pauseInCombat: true}).map(([k, v]) => [`${MOD}.${k}`, v]));
@@ -369,7 +388,18 @@ ok(groups.length === 3 && groups.some(g => g.length === 2), "the two orcs standi
     }
   };
   globalThis._del = new ForcedDeletion();
-  globalThis.CONST = {TOKEN_DISPOSITIONS: {HOSTILE: -1, NEUTRAL: 0, FRIENDLY: 1}, WALL_MOVEMENT_TYPES: {NONE: 0, NORMAL: 20}, EDGE_SENSE_TYPES: {NONE: 0, LIMITED: 10, NORMAL: 20},
+  // The module's strings (lang/en.json), looked up and formatted as Foundry does; KAP keys it lacks are noted
+  const LANG = JSON.parse(readFileSync(ROOT + "lang/en.json", "utf8"));
+  const i18nMissing = new Set();
+  const translate = (k, data) => {
+    let str = String(k).split(".").reduce((o, part) => o?.[part], LANG);
+    if ( typeof str !== "string" ) {
+      if ( /^KAP\./.test(k) ) i18nMissing.add(k);
+      str = k;
+    }
+    return data ? str.replace(/{[^}]+}/g, m => data[m.slice(1, -1)]) : str;
+  };
+  globalThis.CONST = {TOKEN_DISPOSITIONS: {HOSTILE: -1, NEUTRAL: 0, FRIENDLY: 1}, WALL_MOVEMENT_TYPES: {NONE: 0, NORMAL: 20}, EDGE_SENSE_TYPES: {NONE: 0, LIMITED: 10, NORMAL: 20, PROXIMITY: 30, DISTANCE: 40}, EDGE_DIRECTIONS: {BOTH: 0, LEFT: 1, RIGHT: 2},
     WALL_DOOR_STATES: {CLOSED: 0, OPEN: 1, LOCKED: 2}, OCCLUSION_MODES: {NONE: 0}, TEXT_ANCHOR_POINTS: {TOP: 1}};
   // As v14's PointSourcePolygon.testCollision: the walls of the level it is given, else of the viewed level
   // (canvas.level); a wall with `levels` belongs only to those
@@ -377,7 +407,7 @@ ok(groups.length === 3 && groups.some(g => g.length === 2), "the two orcs standi
   const collide = (a, b, cfg = {}) => {
     const level = cfg.level ?? canvas.level ?? null;
     sightTests.push({a, b, level: level?.id ?? null});
-    return scene.walls.some(w => (w.sight !== 0) && (!w.levels?.length || !level || w.levels.includes(level.id))
+    return scene.walls.some(w => (w.sight !== 0) && (!w.door || (w.ds !== 1)) && (!level || (w.includedInLevel ? w.includedInLevel(level) : true))
       && segmentsIntersect(a.x, a.y, b.x, b.y, ...w.c));
   };
   globalThis.CONFIG = {Canvas: {layers: {}, polygonBackends: {sight: {testCollision: (a, b, cfg) => collide(a, b, cfg)}}}, queries: {}};
@@ -393,7 +423,9 @@ ok(groups.length === 3 && groups.some(g => g.length === 2), "the two orcs standi
     settings: {register: () => {}, registerMenu: () => {}, get: (m, k) => settings.get(`${m}.${k}`), set: async (m, k, v) => settings.set(`${m}.${k}`, v)},
     keybindings: {register: () => {}},
     modules: {get: id => ({[KAA]: {active: true, api: kaaApi}, [MOD]: {active: true}, "kostis-flying-paths": {active: true}})[id] ?? null},
-    i18n: {localize: k => k, format: (k, d) => `${k} ${JSON.stringify(d)}`},
+    // As Foundry's Localization, with the module's real lang/en.json: a key it doesn't have comes back as itself
+    i18n: {localize: k => translate(k), format: (k, d = {}) => translate(k, d), lang: "en",
+      getListFormatter: () => new Intl.ListFormat("en", {style: "long", type: "conjunction"})},
     togglePause: p => { game.paused = p; Hooks.callAll("pauseGame", p, {}); },
     combats: []
   };
@@ -455,7 +487,7 @@ ok(groups.length === 3 && groups.some(g => g.length === 2), "the two orcs standi
   ok(Scanner.current.proposed.length === 0, "once created, walls are no longer proposed");
   const rescan = await Scanner.scan({image});
   ok(rescan.proposed.length === 0 && movementWalls(scene).length === made.length, "a rescan does not propose existing walls again");
-  ok(history.peek()?.label === "KAP.Undo.CreateWalls {\"count\":" + made.length + "}", "creating walls can be undone");
+  ok(history.peek()?.label === `Create ${made.length} walls`, "creating walls can be undone");
   await history.undo();
   ok(scene.walls.size === 0, "undo removes the created walls");
   const remade = await createWalls(proposed);
@@ -596,7 +628,7 @@ ok(groups.length === 3 && groups.some(g => g.length === 2), "the two orcs standi
   orc.y += 150;
   fake += 13000;
   await Behaviour.tick();
-  const back = [...anims.values()].find(a => /Return: orc$/.test(a.name));
+  const back = [...anims.values()].find(a => /Back to route: orc$/.test(a.name));
   ok(Behaviour.state.get("orc").mode === "return" && back && plays.some(p => p.id === back.id), "then walks back to its route");
   ok(scene.flags[MOD].temp?.[back.id] === "orc", "(the walk is recorded on the scene, so a reload can't leave it behind)");
   const backEnd = back.steps[0].shape.nodes.at(-1);
@@ -610,7 +642,7 @@ ok(groups.length === 3 && groups.some(g => g.length === 2), "the two orcs standi
   // Spotting someone on the way back: that walk is deleted, not left behind
   orc.x += 300;
   await Behaviour.sendHome(orc, Patroller.of("orc"));
-  const back2 = [...anims.values()].find(a => /Return: orc$/.test(a.name));
+  const back2 = [...anims.values()].find(a => /Back to route: orc$/.test(a.name));
   ok(back2 && Behaviour.state.get("orc")?.mode === "return", "(walking back again)");
   hero.x = 2050; hero.y = 750;
   await Behaviour.tick();
@@ -618,12 +650,12 @@ ok(groups.length === 3 && groups.some(g => g.length === 2), "the two orcs standi
   hero.x = 650; hero.y = 350;
   Behaviour.reset();
   // A reload in the middle of a walk: the walk is cleaned up and the NPC sent home
-  anims.set("Tleft", {id: "Tleft", name: "KAP.Temp.Chase: orc", steps: [], tokens: ["orc"]});
+  anims.set("Tleft", {id: "Tleft", name: "Chase: orc", steps: [], tokens: ["orc"]});
   await scene.update({flags: {[MOD]: {temp: {Tleft: "orc"}}}}, {test: true});
   await Behaviour.sweep(scene);
   ok(!anims.has("Tleft") && !scene.flags[MOD].temp?.Tleft && Behaviour.state.get("orc")?.mode === "return", "walks interrupted by a reload are cleaned up, and the NPC heads back to its route");
   Behaviour.reset();
-  for ( const a of [...anims.values()] ) if ( /^KAP\.Temp/.test(a.name) ) anims.delete(a.id);
+  for ( const a of [...anims.values()] ) if ( /^(Chase|Investigate|Back to route): /.test(a.name) ) anims.delete(a.id);
   delete orc.flags[KAA]?.playback;
   // Chase
   await Patroller.configure(orcs.animId, {response: "chase"});
@@ -677,7 +709,7 @@ ok(groups.length === 3 && groups.some(g => g.length === 2), "the two orcs standi
   plays.length = 0;
   game.combats = [];
   await Behaviour.tick();
-  ok([...anims.values()].some(a => /Return/.test(a.name)) && Behaviour.state.get("goblin")?.mode === "return" && !scene.flags[MOD].combatPaused,
+  ok([...anims.values()].some(a => /^Back to route: /.test(a.name)) && Behaviour.state.get("goblin")?.mode === "return" && !scene.flags[MOD].combatPaused,
     "after combat, NPCs that moved walk back to their routes first");
   // A patrol stopped before the fight stays stopped after it
   Behaviour.reset();
@@ -741,8 +773,12 @@ ok(groups.length === 3 && groups.some(g => g.length === 2), "the two orcs standi
   Overlay.draw();
   ok(overlayRoot.children.length === 0, "and clears when planning ends");
 
-  // Planner
+  // Planner (Foundry's localize helper: a key, formatted with the helper's named arguments)
   Handlebars.registerHelper("eq", (a, b) => a === b);
+  Handlebars.registerHelper("localize", (value, options) => {
+    const data = Object.keys(options?.hash ?? {}).length ? options.hash : undefined;
+    return data ? game.i18n.format(String(value), data) : game.i18n.localize(String(value));
+  });
   const tpl = Handlebars.compile(readFileSync(ROOT + "templates/planner.hbs", "utf8"));
   const {PatrolPlanner} = await imp("planner.js");
   const planner = new PatrolPlanner();
@@ -761,7 +797,7 @@ ok(groups.length === 3 && groups.some(g => g.length === 2), "the two orcs standi
     const {writeFileSync} = await import("node:fs");
     const color = await import(pathToFileURL(MODS + "kostis-flying-paths/scripts/math/color.js").href);
     const getMod = game.modules.get;
-    game.modules.get = id => (id === "kostis-flying-paths" ? {active: true, api: {layer: {overlay: () => overlayRoot}, math: {color}, activateTool: () => {}}} : getMod(id));
+    game.modules.get = id => (id === "kostis-flying-paths" ? {active: true, api: {...hubApi, math: {color}}} : getMod(id));
     const PUB = pathToFileURL(`${FOUNDRY_APP}/public/`).href;
     for ( const tab of ["scan", "patrols", "behaviour"] ) {
       PatrolPlanner.DEFAULT_OPTIONS.actions.switchTab.call(planner, {}, {dataset: {tab}});
@@ -935,7 +971,7 @@ ok(groups.length === 3 && groups.some(g => g.length === 2), "the two orcs standi
     const realCreate = kaaApi.createAnimation;
     kaaApi.createAnimation = async (data, o) => {
       const a = await realCreate(data, o);
-      if ( /Temp/.test(data.name) ) await Behaviour.forget(["orc"]);
+      if ( /^(Chase|Investigate|Back to route): /.test(data.name) ) await Behaviour.forget(["orc"]);
       return a;
     };
     plays.length = 0;
@@ -1007,8 +1043,11 @@ ok(groups.length === 3 && groups.some(g => g.length === 2), "the two orcs standi
     ok(routeSig(orcAnim2) === orcRoute && !orcP().rerouted, "patrols on another level aren't re-routed with this level's map");
     delete orc.flags[KAA]?.playback;
     hero.x = 2400; hero.y = 950;
+    const chasesBefore = [...anims.values()].filter(a => /^Chase: orc$/.test(a.name)).length;
     await Behaviour.tick();
-    ok(!Behaviour.state.has("orc"), "nor do they react on a level that has no scan (they keep walking their patrol)");
+    ok(Behaviour.state.has("orc") && ([...anims.values()].filter(a => /^Chase: orc$/.test(a.name)).length === chasesBefore),
+      "on a level that was never scanned they still keep watch and react, but don't chase (no floor to route on)");
+    await Behaviour.forget(["orc", "orc2"]);
     for ( const id of ["orc", "orc2"] ) scene.tokens.get(id).level = "L1";
     await Patroller.replan(scene, r1);
     ok(orcP().rerouted && !crossesDoor(orcAnim2, shut2.c), "on their own level they are");
@@ -1075,8 +1114,8 @@ ok(groups.length === 3 && groups.some(g => g.length === 2), "the two orcs standi
         const h = typeof t?.help === "function" ? t.help() : null;
         const how = (h?.lines ?? []).map(l => l.how).join(" ");
         const labels = (h?.actions ?? []).map(a => a.label).join(" ");
-        return h.intro && /How\.Click/.test(how) && /How\.Drag/.test(how) && /How\.RightClick/.test(how) && /How\.Undo/.test(how)
-          && /Scan/.test(labels) && /Guide\.Undo/.test(labels) && /Guide\.Clear/.test(labels) && /Guide\.Planner/.test(labels);
+        return h.intro && /Click/.test(how) && /Drag/.test(how) && /Right-click/.test(how) && /Ctrl\+Z/.test(how)
+          && /Scan/.test(labels) && /Undo/.test(labels) && /Clear hints/.test(labels) && /Planner/.test(labels);
       }), "each brush has a guide: click, drag, right-click and Ctrl+Z explained, with Scan, Undo, Clear hints and Planner buttons");
       const floorTool = tools.kapFloor;
       Overlay.planning = false;
@@ -1199,7 +1238,7 @@ ok(groups.length === 3 && groups.some(g => g.length === 2), "the two orcs standi
     ok((both[0] === true) && (both[1] === false), "asked to walk home while it is busy, an NPC waits its turn (it isn't dropped)");
     plays.length = 0;
     await Behaviour.tick();
-    ok(plays.some(p => p.tokens.includes("orc") && /Return/.test(anims.get(p.id)?.name ?? "")), "and walks home on the next round");
+    ok(plays.some(p => p.tokens.includes("orc") && /^Back to route: /.test(anims.get(p.id)?.name ?? "")), "and walks home on the next round");
     await Behaviour.forget([...Behaviour.state.keys()]);
     Object.assign(orcNow, home0);
     await restart();
@@ -1422,12 +1461,14 @@ ok(groups.length === 3 && groups.some(g => g.length === 2), "the two orcs standi
       ok(/Group NPCs closer than \(squares\)/.test(html2) && !/Squads within/.test(html2), "the squad slider says what it does: Group NPCs closer than (squares)");
       ok(/<button[^>]*data-action="panTo"[^>]*data-tooltip="Show on the map[^"]*"[^>]*aria-label="Show [^"]+ on the map"/.test(html2) && /<img[^>]*data-action="panTo"[^>]*data-tooltip=/.test(html2),
         "each NPC has a visible Show on the map button (and its picture says what a click does)");
-      ok(/Only the scene the active GM is viewing is watched/.test(html2), "the Behaviour tab says only the scene the active GM is viewing is watched");
+      ok(/every scene a player is viewing, and on the one the active GM is viewing/.test(html2) && !/Only the scene the active GM is viewing/.test(html2),
+        "the Behaviour tab says patrols are watched on every scene a player is viewing and on the active GM's");
       ok(/data-action="removePatrol"[^>]*aria-label="Remove /.test(html2), "icon-only buttons have a label for screen readers");
       ok(["themed", "theme-dark"].every(c => PatrolPlanner.DEFAULT_OPTIONS.classes.includes(c)), "the planner is always dark (its colours are made for it), whatever the interface theme");
       await pl.close();
       ok(!PatrolPlanner.instance, "(closed for good: let go)");
-      ok(/Only the scene the active GM is viewing is watched|only on the scene the active GM is viewing/i.test(read(ROOT + "README.md", "utf8")), "the README says which scene is watched");
+      const readme = read(ROOT + "README.md", "utf8");
+      ok(/every scene a player is viewing/i.test(readme) && !/Only the scene the active GM is viewing is watched/i.test(readme), "the README says which scenes are watched");
     }
 
     // (P11) A map hosted on another website (no CORS): loaded again asking to read it; a clear message if that fails
@@ -1467,13 +1508,311 @@ ok(groups.length === 3 && groups.some(g => g.length === 2), "the two orcs standi
       const failed = await captureScene({samples: 2}).then(() => null, err => err);
       console.warn = realWarn;
       const text = JSON.parse(read(ROOT + "lang/en.json", "utf8")).KAP.Error.Tainted;
-      ok(failed?.message === "KAP.Error.Tainted" && /CORS/.test(text) && /upload/i.test(text), "if it still can't be read, the message says why (CORS) and what to do");
+      ok(failed?.message === text && /CORS/.test(text) && /upload/i.test(text), "if it still can't be read, the message says why (CORS) and what to do");
       ok(!/scene\.background/.test(read(ROOT + "scripts/capture.js", "utf8")), "(the old Scene#background fallback is gone)");
       globalThis.document = realDocument;
       delete canvas.primary;
       delete canvas.tiles;
       delete globalThis.Image;
     }
+  }
+
+  /* ---------------- Patrols on every scene players are on (no canvas there) ---------------- */
+  {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const until = async (fn, ms = 4000) => { const t0 = Date.now(); while ( !fn() && (Date.now() - t0 < ms) ) await wait(10); return fn(); };
+    const {Sight} = await imp("sight.js");
+    const {encodeCells, decodeCells} = await imp("floor.js");
+    const {setPose} = await imp("pose.js");
+    const {PatrolPlanner} = await imp("planner.js");
+    await Behaviour.forget([...Behaviour.state.keys()]);
+    hero.x = 650; hero.y = 350;
+
+    // Run-length encoding of the floor: exact, and small for real floors
+    {
+      let rs2 = 11;
+      const rnd2 = () => ((rs2 = (rs2 * 16807) % 2147483647) / 2147483647);
+      const noisy = Uint8Array.from({length: 5000}, () => (rnd2() > 0.5 ? 1 : 0));
+      const back = decodeCells(encodeCells(noisy), noisy.length);
+      const walk = Scanner.current.nav.walkable;
+      const text = encodeCells(walk);
+      ok(back && back.every((v, i) => v === noisy[i]) && decodeCells(encodeCells(walk), walk.length).every((v, i) => v === walk[i])
+        && (text.length < walk.length / 8) && (decodeCells(text, walk.length + 1) === null),
+      `the floor is kept run-length encoded, exactly (${walk.length} cells in ${text.length} characters; the wrong size is refused)`);
+    }
+
+    // A second scene ("Crypt", the same map), with its own walls: opened once by the GM, who made a patrol there
+    const scene2 = {
+      id: "S2", name: "Crypt", flags: {}, tokens: new Collection(), walls: new Collection(), tiles: new Collection(),
+      dimensions: {...scene.dimensions}, grid: {...scene.grid}, levels: new Collection(),
+      getFlag: scene.getFlag, update: scene.update,
+      createEmbeddedDocuments: scene.createEmbeddedDocuments, deleteEmbeddedDocuments: scene.deleteEmbeddedDocuments
+    };
+    const getScene = game.scenes.get;
+    game.scenes.push(scene2);
+    game.scenes.get = id => (id === "S2" ? scene2 : getScene(id));
+    const tok2 = (id, sx, sy, extra = {}) => { const t = new TokenD(scene2, {_id: id, name: id, x: (sx * 100) - 50, y: (sy * 100) - 50, ...extra}); scene2.tokens.set(id, t); return t; };
+    const ghoul = tok2("ghoul", 4, 8, {actor: {hasPlayerOwner: false, system: {attributes: {movement: {walk: 30}}}}});
+    // (Within its sight range, but outside room A's walls)
+    const rogue = tok2("rogue", 13.5, 8.5, {disposition: 1, actor: {hasPlayerOwner: true}});
+    await scene2.createEmbeddedDocuments("Wall", proposed.map(c => ({c: c.map(Math.round), move: 20, sight: 20})), {});
+    const view = sc => {
+      canvas.scene = sc;
+      canvas.dimensions = sc.dimensions;
+      Behaviour.canvasReady(sc);
+    };
+    view(scene2);
+    await Scanner.scan({image});
+    const made2 = await KAP.generate([ghoul], {strategy: "rounds", response: "chase", range: 12, cone: 360});
+    const ghoulAnim = made2[0]?.animId;
+    view(scene);
+    const rec = scene2.flags[MOD].floor?._;
+    ok(ghoulAnim && rec?.data && !rec.file && (rec.cols * rec.rows === Scanner.get(scene2, null)?.nav.walkable.length),
+      "a scan keeps the floor it found with the scene (small: in the scene's flag)");
+    ok(sceneUpdates.filter(u => u.changes.flags?.[MOD]?.floor).every(u => u.options.render === false), "(without redrawing the Scenes sidebar)");
+    Scanner.clear(scene2);
+    Sight.invalidate();
+    const chases2 = () => [...anims.values()].filter(a => a.name === "Chase: ghoul" && (animScene.get(a.id) === "S2"));
+
+    // Nobody there: nothing is done there, nothing is held for it
+    await Behaviour.tick();
+    ok(!Behaviour.watchedScenes().includes(scene2) && !Behaviour.state.has("ghoul") && !Scanner.get(scene2, null) && !Sight.has("S2"),
+      "a scene nobody is on isn't watched (and nothing is kept in memory for it)");
+
+    // A player views it: its patrols are watched, on the floor kept with it and its wall documents
+    const player = {id: "pl", name: "Player", role: 1, isGM: false, isSelf: false, active: true, viewedScene: "S2", can: () => false};
+    game.users.push(player);
+    await Behaviour.tick();
+    ok(Behaviour.watchedScenes().includes(scene2) && Scanner.get(scene2, null)?.stored && !Scanner.get(scene2, null).vision,
+      "once a player views it, its patrols are watched: the floor kept with the scene is loaded to route on");
+    ok(Sight.has("S2") && !Behaviour.state.has("ghoul"), "an intruder behind the walls (read off the wall documents) isn't seen");
+    ok(!scene2.tokens.get("ghoul").object && (canvas.scene === scene), "(the scene isn't on the canvas: its tokens have no placeables)");
+
+    // A door closing on its route there sends it around (and back when it opens)
+    {
+      let seg = null;
+      for ( const st of anims.get(ghoulAnim).steps ) {
+        const n = st.shape.nodes ?? [];
+        for ( let k = 1; k < n.length; k++ ) {
+          const len = Math.hypot(n[k].x - n[k - 1].x, n[k].y - n[k - 1].y);
+          if ( !seg || (len > seg.len) ) seg = {a: n[k - 1], b: n[k], len};
+        }
+      }
+      const mid = {x: (seg.a.x + seg.b.x) / 2, y: (seg.a.y + seg.b.y) / 2};
+      const nx = -(seg.b.y - seg.a.y) / seg.len;
+      const ny = (seg.b.x - seg.a.x) / seg.len;
+      const c = [mid.x - (nx * 60), mid.y - (ny * 60), mid.x + (nx * 60), mid.y + (ny * 60)].map(Math.round);
+      const sig = () => JSON.stringify(anims.get(ghoulAnim).steps.map(st => st.shape.nodes?.map(q => [Math.round(q.x), Math.round(q.y)])));
+      const crossing = () => anims.get(ghoulAnim).steps.some(st => st.shape.type === "path" && (() => {
+        const lut = realBuild(st.shape).lut;
+        for ( let i = 1; i < lut.count; i++ ) if ( segmentsIntersect(lut.xs[i - 1], lut.ys[i - 1], lut.xs[i], lut.ys[i], ...c) ) return true;
+        return false;
+      })());
+      const usual = sig();
+      const door = (await scene2.createEmbeddedDocuments("Wall", [{c, move: 20, sight: 20, door: 1, ds: 0}], {}))[0];
+      await until(() => Patroller.of("ghoul", scene2)?.rerouted);
+      ok(Patroller.of("ghoul", scene2).rerouted && !crossing(), "a door closing on a route there sends the patrol around it (navigation from the kept floor and the wall documents)");
+      // (Along the route, across the door)
+      ok(Sight.blocked(scene2, {x: mid.x - (ny * 40), y: mid.y + (nx * 40)}, {x: mid.x + (ny * 40), y: mid.y - (nx * 40)}), "(the closed door blocks sight)");
+      await door.update({ds: 1});
+      await until(() => !Patroller.of("ghoul", scene2)?.rerouted);
+      ok(sig() === usual && !Sight.blocked(scene2, {x: mid.x - (ny * 40), y: mid.y + (nx * 40)}, {x: mid.x + (ny * 40), y: mid.y - (nx * 40)}),
+        "and back once it opens (an open door doesn't block sight either)");
+      await scene2.deleteEmbeddedDocuments("Wall", [door.id], {});
+      await wait(20);
+    }
+
+    // Sight from wall documents, as Foundry's sight test treats each kind of wall
+    {
+      const sc = {id: "SX", dimensions: {size: 100, distance: 5, distancePixels: 20}, walls: [
+        new WallD(null, {c: [100, 0, 100, 200], sight: 20, levels: ["L2"]}),
+        new WallD(null, {c: [300, 0, 300, 200], sight: 20, dir: 1}),
+        new WallD(null, {c: [500, 0, 500, 200], sight: 10}),
+        new WallD(null, {c: [550, 0, 550, 200], sight: 10}),
+        new WallD(null, {c: [700, 0, 700, 200], sight: 30, threshold: {sight: 10}}),
+        new WallD(null, {c: [900, 0, 900, 200], sight: 20, door: 1, ds: 1}),
+        new WallD(null, {c: [1100, 0, 1100, 200], sight: 0, move: 20})
+      ]};
+      const B = (x0, x1, level = null) => Sight.blocked(sc, {x: x0, y: 100}, {x: x1, y: 100}, level);
+      ok(!B(50, 150, "L1") && B(50, 150, "L2"), "a wall of another level doesn't block (one of the watcher's level does)");
+      ok(B(250, 350) !== B(350, 250), "a one-way wall blocks from one side only");
+      ok(!B(450, 520) && B(450, 600), "a limited (terrain) wall blocks only when a second one is crossed");
+      ok(!B(650, 750) && B(400, 750), "a proximity window is seen through from close by, not from far away");
+      ok(!B(850, 950) && !B(1050, 1150), "open doors and walls that don't block sight are seen through");
+      Sight.invalidate("SX");
+    }
+
+    // Where a walking NPC is off the canvas comes from the animator's playback (its document keeps where the walk began)
+    {
+      const p = {range: 30, cone: 360};
+      Object.assign(rogue, {x: 2400 - 50, y: 900 - 50});
+      ok(!Behaviour.spot(ghoul, p, [rogue]), "(from where its document stands, it doesn't see the intruder in the other room)");
+      setPose((doc, pb) => (doc.id === "ghoul" && pb ? {x: 2150 - 50, y: 850 - 50, rotation: 0} : null));
+      ok(!!Behaviour.spot(ghoul, p, [rogue]), "an NPC walking off the canvas sees from where the animator has walked it");
+      setPose(null);
+      Object.assign(rogue, {x: 1350 - 50, y: 850 - 50});
+    }
+
+    // The intruder steps into view: the patrol there chases, on the kept floor, around the walls
+    const realNow = Date.now;
+    let fake = realNow();
+    Date.now = () => fake;
+    Object.assign(rogue, {x: 750 - 50, y: 800 - 50});
+    plays.length = 0;
+    await Behaviour.tick();
+    const chase = chases2()[0];
+    const pts = chase?.steps[0].shape.nodes ?? [];
+    ok(Behaviour.state.get("ghoul")?.mode === "chase" && chase && plays.some(pl => pl.id === chase.id && pl.scene === "S2")
+      && scene2.flags[MOD].temp?.[chase.id] === "ghoul" && !scene.flags[MOD].temp?.[chase.id],
+    "a patrol there spots a player character and chases (its walk is played and recorded on that scene)");
+    ok(pts.length >= 2 && pts.every((q, i) => !i || !scene2.walls.some(w => segmentsIntersect(pts[i - 1].x, pts[i - 1].y, q.x, q.y, ...w.c))),
+      "the chase is routed around that scene's walls");
+    ok(chats.some(cm => /ghoul/.test(cm.content) && /rogue/.test(cm.content)), "the GM is told");
+
+    // A fight on that scene holds its patrols, not the other scene's
+    {
+      Behaviour.state.set("wolf", {mode: "alert", since: fake, lastSeen: fake, patrol: Patroller.of("wolf").animId, sceneId: "S1"});
+      game.combats = [{started: true, scene: {id: "S2"}, combatants: []}];
+      await Behaviour.tick();
+      ok(Array.isArray(scene2.flags[MOD].combatPaused) && !Behaviour.state.has("ghoul") && Behaviour.state.has("wolf") && !scene.flags[MOD].combatPaused,
+        "combat on a scene players are on holds its patrols (only those)");
+      game.combats = [];
+      await Behaviour.tick();
+      ok(!scene2.flags[MOD].combatPaused, "(and lets them go when it ends)");
+      await Behaviour.forget(["wolf", "ghoul"]);
+      delete ghoul.flags[KAA]?.playback;
+      await Behaviour.tick();
+    }
+
+    // Everyone leaves: what was kept for that scene goes; the walk left there is tidied up when someone is back
+    ok(Behaviour.state.get("ghoul")?.mode === "chase", "(chasing again)");
+    const left = Behaviour.state.get("ghoul").temps[0];
+    player.viewedScene = null;
+    await Behaviour.tick();
+    ok(!Behaviour.state.has("ghoul") && !Scanner.get(scene2, null) && !Sight.has("S2") && scene2.flags[MOD].temp?.[left] === "ghoul",
+      "when nobody is on it any more, nothing is kept for it (its NPC finishes the walk it was on)");
+    player.viewedScene = "S2";
+    Object.assign(rogue, {x: 2400 - 50, y: 900 - 50});
+    plays.length = 0;
+    await Behaviour.tick();
+    ok(!scene2.flags[MOD].temp?.[left] && !chases2().some(a => a.id === left) && Behaviour.state.get("ghoul")?.mode === "return"
+      && plays.some(pl => pl.scene === "S2" && /^Back to route: ghoul$/.test(anims.get(pl.id)?.name ?? "")),
+    "when someone is back, the walk left there is deleted and the NPC walks back to its route");
+    await Behaviour.forget(["ghoul"]);
+
+    // The map changed since its scan (or it was never scanned): no routes there, but patrols still watch and walk
+    await scene2.update({flags: {[MOD]: {hints: {floor: [{x: 500, y: 500}], wall: []}}}}, {test: true});
+    Scanner.clear(scene2);
+    ok(Scanner.floorState(scene2, null) === "stale" && (await Scanner.load(scene2, null)) === null, "a floor kept from a map that has changed since isn't used");
+    let ctx = null;
+    {
+      const pl = PatrolPlanner.open({tab: "behaviour"});
+      PatrolPlanner.DEFAULT_OPTIONS.actions.switchTab.call(pl, {}, {dataset: {tab: "behaviour"}});
+      ctx = await pl._prepareContext({});
+      const html3 = Handlebars.compile(readFileSync(ROOT + "templates/planner.hbs", "utf8"))(ctx);
+      ok(/Not scanned yet[^<]*\(open each once\): Crypt/.test(html3), "the planner names the scenes that need a scan (opening one once is enough)");
+      await pl.close();
+    }
+    delete ghoul.flags[KAA]?.playback;
+    Object.assign(rogue, {x: 750 - 50, y: 800 - 50});
+    const rot0 = ghoul.rotation;
+    const nChase = chases2().length;
+    await Behaviour.tick();
+    ok(Behaviour.state.get("ghoul")?.mode === "chase" && chases2().length === nChase && ghoul.rotation !== rot0,
+      "without a floor to route on, a chaser stops and stares instead (sight still comes from the wall documents)");
+    // Lost sight of them: back along its own route (it never crosses a wall)
+    const route = anims.get(ghoulAnim).steps.flatMap(st => (st.shape.type === "path" ? st.shape.nodes : [st.shape]));
+    const at = route[Math.floor(route.length / 2)];
+    Object.assign(ghoul, {x: at.x - 50, y: at.y - 50});
+    Object.assign(rogue, {x: 1350 - 50, y: 850 - 50});
+    fake += 13000;
+    plays.length = 0;
+    await Behaviour.tick();
+    const home = [...anims.values()].find(a => a.name === "Back to route: ghoul" && animScene.get(a.id) === "S2");
+    const way = home?.steps[0].shape.nodes ?? [];
+    const start = route[0];
+    ok(Behaviour.state.get("ghoul")?.mode === "return" && home && (way.length >= 2) && (Math.hypot(way.at(-1).x - start.x, way.at(-1).y - start.y) < 1)
+      && way.every((q, i) => !i || !scene2.walls.some(w => segmentsIntersect(way[i - 1].x, way[i - 1].y, q.x, q.y, ...w.c))),
+    "and walks back along its own route, around every wall");
+    Date.now = realNow;
+    await Behaviour.forget(["ghoul"]);
+
+    // A big floor goes in a file (the hub's storage), and is read back from it
+    {
+      const files = new Map();
+      hubApi.storage = {dir: a => `worlds/w/kostis-flying-paths/${a}`, canUpload: () => true,
+        upload: async (dir, name, blob) => { files.set(`${dir}/${name}`, await blob.text()); return `${dir}/${name}`; }};
+      const realFetch = globalThis.fetch;
+      globalThis.fetch = async path => ({ok: files.has(path), json: async () => JSON.parse(files.get(path))});
+      const keep = Scanner.INLINE;
+      Scanner.INLINE = 50;
+      view(scene2);
+      const scanned = await Scanner.scan({image});
+      view(scene);
+      Scanner.INLINE = keep;
+      const big = scene2.flags[MOD].floor._;
+      Scanner.clear(scene2);
+      const loaded = await Scanner.load(scene2, null);
+      ok(big.file && !("data" in big) && files.has(big.file) && loaded?.nav.walkable.every((v, i) => v === scanned.nav.walkable[i]),
+        "a big floor is kept in a file in the hub's storage (the flag says where) and read back from it");
+      globalThis.fetch = realFetch;
+      delete hubApi.storage;
+    }
+
+    // Tidy up: the second scene and its player go
+    view(scene2);
+    await KAP.remove();
+    view(scene);
+    game.users.splice(game.users.indexOf(player), 1);
+    game.scenes.splice(game.scenes.indexOf(scene2), 1);
+    game.scenes.get = getScene;
+    Scanner.clear(scene2);
+    await Behaviour.tick();
+  }
+
+  /* ---------------- Translation: every text from lang/en.json ---------------- */
+  {
+    const {readdirSync} = await import("node:fs");
+    const flat = (o, pre = "") => Object.entries(o).flatMap(([k, v]) => (typeof v === "string" ? [[pre + k, v]] : flat(v, `${pre}${k}.`)));
+    const strings = new Map(flat(LANG));
+    const read = f => readFileSync(ROOT + f, "utf8");
+    const files = [...readdirSync(ROOT + "scripts").map(f => `scripts/${f}`), ...readdirSync(ROOT + "templates").map(f => `templates/${f}`)];
+    const used = new Set(files.flatMap(f => [...read(f).matchAll(/["'`](KAP\.[A-Za-z0-9_.]*[A-Za-z0-9_])["'`]/g)].map(m => m[1])));
+    const unknown = [...used].filter(k => !strings.has(k));
+    ok(used.size > 100 && !unknown.length, `every text key the scripts and templates use is in lang/en.json (${used.size} keys${unknown.length ? `; missing: ${unknown.join(", ")}` : ""})`);
+    ok(!i18nMissing.size, `and every key looked up while the tests ran is there too${i18nMissing.size ? `: ${[...i18nMissing].join(", ")}` : ""}`);
+    // Templates: no English outside {{localize}} (text between tags, and the attributes people read)
+    const ALLOW = new Set([]);
+    const leftovers = [];
+    for ( const f of files.filter(x => x.endsWith(".hbs")) ) {
+      const src = read(f).replace(/{{!--[\s\S]*?--}}/g, "").replace(/{{[\s\S]*?}}/g, "");
+      const texts = [...src.matchAll(/>([^<>]+)</g)].map(m => m[1]);
+      const attrs = [...src.matchAll(/\s(?:data-tooltip|aria-label|alt|title|placeholder|label)="([^"]*)"/g)].map(m => m[1]);
+      for ( const t of [...texts, ...attrs] ) {
+        const words = t.replace(/&[a-z]+;/g, " ").trim();
+        if ( /[A-Za-z]{2,}/.test(words) && !ALLOW.has(words) ) leftovers.push(`${f}: "${words}"`);
+      }
+    }
+    ok(!leftovers.length, `templates have no hard-coded English outside {{localize}}${leftovers.length ? `: ${leftovers.slice(0, 5).join("; ")}` : ""}`);
+    // Scripts: labels, titles, hints and notifications are keys, not English
+    const literal = [];
+    for ( const f of files.filter(x => x.endsWith(".js")) ) {
+      const src = read(f);
+      for ( const m of src.matchAll(/\b(?:label|title|hint|intro|content|status):\s*"([^"]*)"/g) ) if ( / /.test(m[1]) && !/^KAP\./.test(m[1]) ) literal.push(`${f}: ${m[0]}`);
+      for ( const m of src.matchAll(/notifications\.(?:info|warn|error)\(\s*"([^"]*)"/g) ) if ( !/^KAP\./.test(m[1]) ) literal.push(`${f}: ${m[0]}`);
+    }
+    ok(!literal.length, `the scripts' labels, titles and notifications come from lang/en.json${literal.length ? `: ${literal.slice(0, 5).join("; ")}` : ""}`);
+    const tpl3 = Handlebars.compile(read("templates/planner.hbs"));
+    const {PatrolPlanner} = await imp("planner.js");
+    const pl = new PatrolPlanner();
+    pl.render = function() { return this; };
+    let all = "";
+    for ( const tab of ["scan", "patrols", "behaviour"] ) {
+      PatrolPlanner.DEFAULT_OPTIONS.actions.switchTab.call(pl, {}, {dataset: {tab}});
+      all += tpl3(await pl._prepareContext({}));
+    }
+    ok(/Scan again|Scan the map/.test(all) && /Generate patrols/.test(all) && /Stay alert for \(s\)/.test(all) && /Rounds \(visit nearby rooms\)/.test(all)
+      && /Stop and stare/.test(all) && !/KAP\./.test(all), "the planner shows its English text (no key shows through)");
   }
 
   // Removing

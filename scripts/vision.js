@@ -319,7 +319,7 @@ export function analyzeMap(img, opts) {
     for ( const c of clusters ) {
       if ( (c.seedShare >= 0.12) && (c.L >= darkness * 0.75) ) {
         c.floor = true;
-        c.reason = "tokens stand on it";
+        c.reason = "KAP.Reason.Tokens";
       }
     }
   }
@@ -327,7 +327,7 @@ export function analyzeMap(img, opts) {
     const candidates = clusters.filter(c => (c.L >= darkness) && (c.L <= 0.97)).sort((p, q) => q.share - p.share);
     if ( candidates[0] ) {
       candidates[0].floor = true;
-      candidates[0].reason = "largest material";
+      candidates[0].reason = "KAP.Reason.Largest";
     }
   }
   // Similar materials join the floor (a tiled floor has light and dark tiles…)
@@ -337,7 +337,7 @@ export function analyzeMap(img, opts) {
     if ( c.floor || (c.L < darkness) ) continue;
     if ( core.some(f => dE(c, f) < tol) ) {
       c.floor = true;
-      c.reason = "close to the floor's colour";
+      c.reason = "KAP.Reason.Close";
     }
   }
   // Hints override
@@ -346,13 +346,13 @@ export function analyzeMap(img, opts) {
     const w = wallT.t[c.index];
     if ( f > w && f > 0 ) {
       c.floor = true;
-      c.reason = "painted as floor";
+      c.reason = "KAP.Reason.PaintedFloor";
     } else if ( w > f && w > 0 ) {
       c.floor = false;
-      c.reason = "painted as wall";
+      c.reason = "KAP.Reason.PaintedWall";
     }
   }
-  for ( const c of clusters ) if ( !c.floor && !c.reason ) c.reason = c.L < darkness ? "too dark" : "not floor-like";
+  for ( const c of clusters ) if ( !c.floor && !c.reason ) c.reason = c.L < darkness ? "KAP.Reason.Dark" : "KAP.Reason.NotFloor";
 
   // Pixel mask
   let mask = new Uint8Array(n);

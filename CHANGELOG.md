@@ -4,6 +4,16 @@ The module got its own repository at version 1.2.1; the entries before it are su
 
 ## 1.3.0
 
+- Patrols keep watch on every scene a player is viewing, not only the one the active GM is viewing: NPCs there
+  notice player characters, chase, raise the alarm, turn to look, are routed around closed doors and walk back to
+  their routes. A scan keeps the floor it found with the scene (a big one in a file in the hub's storage), so routes
+  work there without its map on the canvas; sight there is tested against the scene's walls (doors, levels, one-way
+  walls, windows). A scene never scanned, or whose map changed since, still has its patrols walked and watched (an
+  NPC stops and stares instead of chasing, and walks back along its own route); the planner's Behaviour tab names
+  those scenes, and opening each once is enough. Nothing is kept in memory for scenes nobody is on, and walks left
+  there are tidied up when someone is back.
+- Every text of the planner, the launcher, the routines and reactions, the materials a scan found and the remove
+  dialog comes from the language file, ready to be translated.
 - Closed doors are routed around after a reload, a scene or level switch, or another GM's scan. The options each level
   was scanned with are kept with the scene, and the map is scanned again the same way when it is needed: once a scene
   with running patrols is open and the browser has a moment, when a door closes, or when a patrol needs a route (no
@@ -30,7 +40,8 @@ The module got its own repository at version 1.2.1; the entries before it are su
   (they could be left walking a route nobody watched). When the active GM leaves, the next one takes over. An NPC
   sent home while it is busy goes as soon as it is free.
 - NPCs on a level you aren't viewing see with that level's walls, at their own elevation, and a scan uses the walls of
-  the level it started on. The scans of levels where NPCs are chasing or walking back are kept in memory.
+  the level it started on. The scans of levels where NPCs are chasing or walking back are kept in memory, and so are
+  the floors of scenes players are on.
 - Speed is read from dnd5e, pf2e and the usual fields of other systems, and measured on the scene's grid (its
   distance and units: 1.5 m squares, 10 ft squares).
 - An NPC watching someone turns at most once a second, by 15° or more (it could send several token updates a second).
@@ -40,8 +51,8 @@ The module got its own repository at version 1.2.1; the entries before it are su
 - The planner: players aren't offered it; it closes while you paint hints (the brush's *Planner* button opens it
   again as it was); automatic scans and other GMs' scans no longer reset its scan sliders; rooms are only worked out
   for the Map tab; each NPC has a *Show on the map* button; *Squads within* is now *Group NPCs closer than
-  (squares)*; it says that only the scene the active GM is viewing is watched; it stays dark with Foundry's light
-  theme, and its icon-only buttons have labels for screen readers.
+  (squares)*; it says which scenes are watched; it stays dark with Foundry's light theme, and its icon-only buttons
+  have labels for screen readers.
 - Maps hosted on another website (CDN, S3, The Forge): when the image can't be read, it is loaded again asking for
   permission (CORS); if that fails too, the message says why and what to do.
 - Less memory: a scan keeps the floor mask, not the captured map; the map overlay's textures go with the canvas.

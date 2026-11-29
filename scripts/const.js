@@ -1,5 +1,6 @@
 export const MODULE_ID = "kostis-auto-patrol";
-export const MODULE_TITLE = "Kostis's Auto-Patrol System";
+/** The module's title (a localization key). */
+export const MODULE_TITLE = "KAP.Title";
 export const HUB_ID = "kostis-flying-paths";
 export const ANIMATOR_ID = "kostis-actual-animator";
 
@@ -27,6 +28,14 @@ export const FLAG_HELD = "pauseHeld";
 /** Scene flag: the options of the last scan of each level ({[levelId or "_"]: {samples, sensitivity, …}}). */
 export const FLAG_SCAN = "scanOptions";
 
+/**
+ * Scene flag: the walkable floor each level's last scan found, so patrols can be routed on a scene nobody has on the
+ * canvas ({[levelId or "_"]: {v, key, hash, options, cols, rows, cell, x, y, grid, data | file}}). `key` says what
+ * it was made from (the level's background, its floor tiles, the hints and the scan options): a floor made from
+ * something else isn't used. Small floors are kept in the flag itself; big ones in a file in the hub's storage.
+ */
+export const FLAG_FLOOR = "floor";
+
 /** The hub's history guard option. */
 export const NO_HISTORY = "kfpNoHistory";
 
@@ -46,13 +55,14 @@ export const RELAY_PATROLS = `${MODULE_ID}.patrols`;
 /** The hub's maths (seeded randomness, hashes): the hub is required. */
 export function hubMath() {
   const math = globalThis.KFP?.math ?? globalThis.game?.modules?.get(HUB_ID)?.api?.math;
-  if ( !math?.mulberry32 ) throw new Error("Kostis's Auto-Patrol System needs the Kostis's Flying Paths module.");
+  if ( !math?.mulberry32 ) throw new Error(globalThis.game?.i18n?.localize?.("KAP.Error.NeedsHub") ?? "KAP.Error.NeedsHub");
   return math;
 }
 
+/** How patrols react to intruders (labels are localization keys). */
 export const RESPONSES = {
-  ignore: {label: "Ignore intruders", icon: "fa-solid fa-face-meh"},
-  alert: {label: "Stop and stare", icon: "fa-solid fa-exclamation"},
-  chase: {label: "Chase", icon: "fa-solid fa-person-running"},
-  alarm: {label: "Raise the alarm", icon: "fa-solid fa-bullhorn"}
+  ignore: {label: "KAP.Response.ignore", icon: "fa-solid fa-face-meh"},
+  alert: {label: "KAP.Response.alert", icon: "fa-solid fa-exclamation"},
+  chase: {label: "KAP.Response.chase", icon: "fa-solid fa-person-running"},
+  alarm: {label: "KAP.Response.alarm", icon: "fa-solid fa-bullhorn"}
 };

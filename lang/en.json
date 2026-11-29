@@ -1,5 +1,6 @@
 {
   "KAP": {
+    "Title": "Kostis's Auto-Patrol System",
     "Patrol": "Patrol",
     "Tools": {
       "Planner": "Patrol planner",
@@ -68,12 +69,15 @@
     "Warn": {
       "NoNPCs": "No NPCs to patrol with these settings.",
       "SelectTokens": "Select one or more tokens first.",
-      "NoWayBack": "{name} can't find a way back to its route (a door closed behind it?). It waits where it is and tries again every few seconds."
+      "NoWayBack": "{name} can't find a way back to its route (a door closed behind it?). It waits where it is and tries again every few seconds.",
+      "NoWayBackNoScan": "{name} can't find a way back to its route: {scene} has no scan to route on. Open that scene once."
     },
     "Error": {
       "NoHub": "Kostis's Auto-Patrol System needs the Kostis's Flying Paths module. Enable it in Manage Modules.",
       "NoAnimator": "Kostis's Auto-Patrol System moves NPCs with Kostis's Actual Animator. Enable it in Manage Modules.",
-      "Tainted": "The map image can't be read: it comes from another website (a CDN, S3 or The Forge's assets) that doesn't allow reading it (CORS). Allow your Foundry's address in that storage's CORS settings, or upload the image to your Foundry data folder, then scan again."
+      "Tainted": "The map image can't be read: it comes from another website (a CDN, S3 or The Forge's assets) that doesn't allow reading it (CORS). Allow your Foundry's address in that storage's CORS settings, or upload the image to your Foundry data folder, then scan again.",
+      "NeedsHub": "Kostis's Auto-Patrol System needs the Kostis's Flying Paths module.",
+      "GMOnly": "Only a GM can start or stop patrols"
     },
     "Guide": {
       "How": {
@@ -120,6 +124,135 @@
       "ShowWallsHint": "Show the walls the scan proposes",
       "ShowRoutes": "Routes",
       "ShowRoutesHint": "Show the patrol routes"
+    },
+    "Launcher": {
+      "Scan": "Scan this map",
+      "Patrols": "Patrols"
+    },
+    "Strategy": {
+      "auto": "Automatic",
+      "rounds": "Rounds (visit nearby rooms)",
+      "perimeter": "Walk the room's edge",
+      "pace": "Pace back and forth",
+      "guard": "Guard post (stand watch)",
+      "wander": "Wander nearby",
+      "stationary": "Stay put, look around"
+    },
+    "Response": {
+      "ignore": "Ignore intruders",
+      "alert": "Stop and stare",
+      "chase": "Chase",
+      "alarm": "Raise the alarm"
+    },
+    "Reason": {
+      "Tokens": "tokens stand on it",
+      "Largest": "largest material",
+      "Close": "close to the floor's colour",
+      "PaintedFloor": "painted as floor",
+      "PaintedWall": "painted as wall",
+      "Dark": "too dark",
+      "NotFloor": "not floor-like"
+    },
+    "Disposition": {
+      "hostile": "hostile",
+      "neutral": "neutral",
+      "friendly": "friendly",
+      "secret": "secret"
+    },
+    "Planner": {
+      "Working": "Working…",
+      "NoScene": "Open a scene first.",
+      "Tabs": {
+        "Map": "Map",
+        "Patrols": "Patrols",
+        "Behaviour": "Behaviour"
+      },
+      "Map": {
+        "Intro": "The scan reads the map art (background and floor tiles), finds the walkable floor, proposes walls and splits the map into rooms and doorways. Tokens on the map help: wherever one stands is floor.",
+        "Floor": "floor",
+        "Rooms": "rooms",
+        "Doorways": "doorways",
+        "NewWalls": "new walls",
+        "Materials": "Materials found",
+        "MaterialFloor": "floor",
+        "MaterialBlocked": "blocked",
+        "Show": "Show on the map",
+        "ShowFloor": "Floor",
+        "ShowRooms": "Rooms & doorways",
+        "ShowWalls": "New walls",
+        "ShowRoutes": "Patrol routes",
+        "ShowHints": "Hints",
+        "Fix": "Fix mistakes",
+        "FixHint": "Paint over spots the scan got wrong, then scan again. Right-click with a brush (or use Erase) to remove hints; Ctrl+Z undoes. Hints are saved with the scene. The planner closes while you paint: the brush's Planner button opens it again.",
+        "PaintFloor": "Paint floor",
+        "PaintWall": "Paint wall",
+        "Erase": "Erase",
+        "ClearAll": "Clear all ({count})",
+        "Walls": "Walls",
+        "WallsHint": "The scene has {existing} movement walls ({generated} generated). Patrols always respect walls, generated or drawn by hand.",
+        "CreateWalls": "Create {count} walls",
+        "RemoveWalls": "Remove generated walls",
+        "Settings": "Scan settings",
+        "Samples": "Detail (samples per square)",
+        "Sensitivity": "Floor colour tolerance",
+        "Darkness": "Darker than this is wall",
+        "EdgeCut": "Lines stronger than this are walls",
+        "MinIsland": "Ignore floor patches under (squares)",
+        "Edges": "Map edges",
+        "EdgesHint": "wall off floor that runs to the edge of the map"
+      },
+      "Patrols": {
+        "NoAnimator": "Patrols are animator animations: enable Kostis's Actual Animator.",
+        "Who": "Who patrols",
+        "Hostile": "Hostile",
+        "Neutral": "Neutral",
+        "Friendly": "Friendly",
+        "ShowNPC": "Show {name} on the map (and select it)",
+        "Patrolling": "Patrolling",
+        "ShowHint": "Show on the map (and select it)",
+        "ShowLabel": "Show {name} on the map",
+        "RoutineFor": "Routine for {name}",
+        "NoNPCs": "No NPCs of these kinds on this scene.",
+        "NoPatrol": "No patrol",
+        "Routine": "Routine",
+        "DefaultRoutine": "Default routine",
+        "Speed": "Speed ×",
+        "Squad": "Group NPCs closer than (squares)",
+        "WhenSpotted": "When they spot someone",
+        "They": "They",
+        "Range": "Sight range (sq)",
+        "Cone": "Field of view (°)",
+        "Generate": "Generate patrols",
+        "SelectedHint": "Only the selected tokens",
+        "Selected": "Selected",
+        "OnScene": "Patrols on this scene",
+        "StartAll": "Start all",
+        "StopAll": "Stop all",
+        "RemoveAll": "Remove all",
+        "Token": "1 token",
+        "Tokens": "{count} tokens",
+        "RangeHint": "Sight range (squares)",
+        "Remove": "Remove this patrol",
+        "RemoveLabel": "Remove {name}",
+        "RemoveAllTitle": "Remove patrols",
+        "RemoveAllConfirm": "Remove every patrol on this scene?"
+      },
+      "Behaviour": {
+        "Intro": "Patrolling NPCs look where they face: a cone of vision with a real line of sight through your walls. Player characters inside it are spotted.",
+        "Watched": "Patrols keep watch on every scene a player is viewing, and on the one the active GM is viewing. Elsewhere they keep walking, but don't notice anyone.",
+        "NeedsScan": "Not scanned yet, so patrols there can't go around walls and closed doors (open each once): {scenes}",
+        "Watch": "Keep watch",
+        "WatchHint": "patrols notice player characters",
+        "Alert": "Stay alert for (s)",
+        "ChaseSpeed": "Chase speed ×",
+        "Alarm": "Alarm reaches (sq)",
+        "Tell": "Tell me",
+        "TellHint": "whisper the GM who spotted whom",
+        "Pause": "Pause the game",
+        "PauseHint": "when someone is spotted",
+        "Combat": "In combat",
+        "CombatHint": "patrols stop, and walk back to their routes afterwards"
+      }
     }
   }
 }

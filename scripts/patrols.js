@@ -5,14 +5,15 @@
 
 import {hubMath} from "./const.js";
 
+/** The routines (labels are localization keys). */
 export const STRATEGIES = {
-  auto: {label: "Automatic", icon: "fa-solid fa-wand-magic-sparkles", color: "#ffffff"},
-  rounds: {label: "Rounds (visit nearby rooms)", icon: "fa-solid fa-route", color: "#3fa7ff"},
-  perimeter: {label: "Walk the room's edge", icon: "fa-solid fa-draw-polygon", color: "#3ddc84"},
-  pace: {label: "Pace back and forth", icon: "fa-solid fa-arrows-left-right", color: "#f78c40"},
-  guard: {label: "Guard post (stand watch)", icon: "fa-solid fa-shield-halved", color: "#ff5d6c"},
-  wander: {label: "Wander nearby", icon: "fa-solid fa-shoe-prints", color: "#c56cf0"},
-  stationary: {label: "Stay put, look around", icon: "fa-solid fa-eye", color: "#e6e6e6"}
+  auto: {label: "KAP.Strategy.auto", icon: "fa-solid fa-wand-magic-sparkles", color: "#ffffff"},
+  rounds: {label: "KAP.Strategy.rounds", icon: "fa-solid fa-route", color: "#3fa7ff"},
+  perimeter: {label: "KAP.Strategy.perimeter", icon: "fa-solid fa-draw-polygon", color: "#3ddc84"},
+  pace: {label: "KAP.Strategy.pace", icon: "fa-solid fa-arrows-left-right", color: "#f78c40"},
+  guard: {label: "KAP.Strategy.guard", icon: "fa-solid fa-shield-halved", color: "#ff5d6c"},
+  wander: {label: "KAP.Strategy.wander", icon: "fa-solid fa-shoe-prints", color: "#c56cf0"},
+  stationary: {label: "KAP.Strategy.stationary", icon: "fa-solid fa-eye", color: "#e6e6e6"}
 };
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);

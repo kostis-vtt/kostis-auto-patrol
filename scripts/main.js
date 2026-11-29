@@ -1,7 +1,7 @@
 // Kostis's Auto-Patrol System — entry point. Part of the Kostis's Flying Paths family (requires the hub and the
 // animator).
 
-import {ANIMATOR_ID, FLAG_GENERATED, FLAG_HINTS, FLAG_PATROLS, FLAG_SCAN, HUB_ID, MODULE_ID, RELAY_PATROLS} from "./const.js";
+import {ANIMATOR_ID, FLAG_FLOOR, FLAG_GENERATED, FLAG_HINTS, FLAG_PATROLS, FLAG_SCAN, HUB_ID, MODULE_ID, RELAY_PATROLS} from "./const.js";
 import {Scanner} from "./scanner.js";
 import {Patroller} from "./patroller.js";
 import {Behaviour} from "./behaviour.js";
@@ -10,6 +10,7 @@ import {Hints} from "./hints.js";
 import {PatrolPlanner} from "./planner.js";
 import {createWalls, removeGeneratedWalls} from "./walls.js";
 import {STRATEGIES} from "./patrols.js";
+import {Sight} from "./sight.js";
 
 const kfp = () => game.modules.get(HUB_ID)?.api ?? null;
 
@@ -164,11 +165,16 @@ Hooks.once("kostisFlyingPaths.register", hub => {
     open: () => PatrolPlanner.open(),
     // The planner is for the GM: players aren't offered it
     canOpen: () => game.user.isGM,
+    // (Labels are read when the launcher is drawn: in the language in use then)
     actions: [
-      {label: "Scan this map", icon: "fa-solid fa-satellite-dish", visible: () => game.user.isGM, run: async () => {
+      {get label() {
+        return game.i18n.localize("KAP.Launcher.Scan");
+      }, icon: "fa-solid fa-satellite-dish", visible: () => game.user.isGM, run: async () => {
         PatrolPlanner.open({tab: "scan"});
       }},
-      {label: "Patrols", icon: "fa-solid fa-route", visible: () => game.user.isGM, run: () => PatrolPlanner.open({tab: "patrols"})}
+      {get label() {
+        return game.i18n.localize("KAP.Launcher.Patrols");
+      }, icon: "fa-solid fa-route", visible: () => game.user.isGM, run: () => PatrolPlanner.open({tab: "patrols"})}
     ]
   });
   // Another GM's Start, Stop and Remove are carried out by the active GM, who looks after patrol NPCs
@@ -273,21 +279,39 @@ Hooks.on("pauseGame", paused => {
 });
 
 // Walls changed: navigation must know (patrols route around every movement wall, and a door that closes on a route
-// sends that patrol around it). Many walls change at once when they are generated: handle them together. Changes
-// that don't touch movement (a wall's sight or light, a sight-only wall) are left alone, and walls the particle
-// module keeps moving with its particles (obstacles, effect walls) rebuild navigation at most once a second.
+// sends that patrol around it), on the viewed scene and on scenes players are on. Many walls change at once when
+// they are generated: handle them together. Changes that don't touch movement (a wall's sight or light, a sight-only
+// wall) are left alone, and walls the particle module keeps moving with its particles (obstacles, effect walls)
+// rebuild navigation at most once a second.
+
+/** Scenes whose walls changed since navigation was last rebuilt. */
+const navPending = new Set();
+
 const navChanged = foundry.utils.debounce(async () => {
-  const scene = canvas.scene;
-  if ( !scene ) return;
+  const ids = [...navPending];
+  navPending.clear();
+  for ( const id of ids ) {
+    const scene = game.scenes?.get?.(id);
+    if ( scene ) await rebuildNav(scene);
+  }
+}, 250);
+
+/** Rebuild a scene's navigation and re-route the patrols a wall change got in the way of. */
+async function rebuildNav(scene) {
   let scans = Scanner.ofScene(scene);
   if ( scans.length ) for ( const r of scans ) Scanner.refreshNav(r);
   else {
-    // No scan yet: the active GM scans when patrols need their routes checked
+    // Nothing in memory yet: the active GM scans the viewed scene, or loads the floor kept with a scene players are
+    // on, when patrols there need their routes checked
     if ( !game.users.activeGM?.isSelf || !Patroller.hasActive(scene) ) return;
-    const r = await Scanner.ensure();
-    scans = r ? [r] : [];
+    if ( scene === canvas.scene ) {
+      const r = await Scanner.ensure();
+      scans = r ? [r] : [];
+    } else if ( Behaviour.watching(scene) ) {
+      scans = (await Promise.all(Patroller.levels(scene).map(level => Scanner.ensure(scene, level)))).filter(Boolean);
+    }
   }
-  redraw();
+  if ( scene === canvas.scene ) redraw();
   for ( const r of scans ) {
     try {
       await Patroller.replan(scene, r);
@@ -295,7 +319,7 @@ const navChanged = foundry.utils.debounce(async () => {
       console.error(`${MODULE_ID} | re-routing patrols`, err);
     }
   }
-}, 250);
+}
 
 /** Wall fields that change where you can walk. */
 const MOVEMENT_FIELDS = ["c", "move", "door", "ds", "levels"];
@@ -313,7 +337,8 @@ const isParticleWall = doc => {
 const PARTICLE_GAP = 1000;
 let particleTimer = null;
 let particleLast = 0;
-function particleWallsChanged() {
+function particleWallsChanged(scene) {
+  navPending.add(scene.id);
   if ( particleTimer ) return;
   const wait = Math.max(0, PARTICLE_GAP - (Date.now() - particleLast));
   particleTimer = setTimeout(() => {
@@ -323,25 +348,38 @@ function particleWallsChanged() {
   }, wait);
 }
 
-/** A wall was created, changed or deleted: does navigation need to know? */
+/** Wall fields that change what can be seen through it. */
+const SIGHT_FIELDS = ["c", "sight", "dir", "door", "ds", "threshold", "levels"];
+
+/** A wall was created, changed or deleted: do line of sight and navigation need to know? */
 function wallsChanged(doc, changed) {
-  if ( doc.parent !== canvas.scene ) return;
+  const scene = doc.parent;
+  if ( !scene ) return;
+  // (Sight off the canvas is read off the wall documents again)
+  if ( !changed || SIGHT_FIELDS.some(k => k in changed) ) Sight.invalidate(scene.id);
+  // Navigation is only kept for the viewed scene and scenes with scans in memory or players on them
+  if ( (scene !== canvas.scene) && !Scanner.ofScene(scene).length && !Behaviour.watching(scene) ) return;
   if ( changed ) {
     if ( !MOVEMENT_FIELDS.some(k => k in changed) ) return;
     // (A sight-only wall that stays one: nothing to walk around)
     if ( !("move" in changed) && !blocksMovement(doc) ) return;
   } else if ( !blocksMovement(doc) ) return;
-  if ( isParticleWall(doc) ) particleWallsChanged();
-  else navChanged();
+  if ( isParticleWall(doc) ) particleWallsChanged(scene);
+  else {
+    navPending.add(scene.id);
+    navChanged();
+  }
 }
 Hooks.on("createWall", doc => wallsChanged(doc, null));
 Hooks.on("updateWall", (doc, changed) => wallsChanged(doc, changed ?? {}));
 Hooks.on("deleteWall", doc => wallsChanged(doc, null));
 
 Hooks.on("updateScene", (scene, changed, _options, userId) => {
-  if ( scene !== canvas.scene ) return;
   const ours = foundry.utils.hasProperty(changed, `flags.${MODULE_ID}`) ? changed.flags[MODULE_ID] : null;
   if ( !ours ) return;
+  // Another GM kept a new floor for some levels (they scanned): it is loaded again when needed
+  if ( (FLAG_FLOOR in ours) && (userId !== game.user.id) ) Scanner.floorChanged(scene, Object.keys(ours[FLAG_FLOOR] ?? {}));
+  if ( scene !== canvas.scene ) return;
   // Another GM scanned a level with other options: scan it again with those when it's next needed. The planner
   // shows them too, unless its scan settings are being changed right now (not scanned with yet).
   if ( (FLAG_SCAN in ours) && (userId !== game.user.id) ) {
