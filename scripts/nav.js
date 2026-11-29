@@ -384,17 +384,47 @@ export class NavGrid {
   }
 
   /**
+   * The arrays a search works in, kept between searches (a chase searches every second or so): a cell's entries count
+   * only if it was reached in this search (its `seen` mark is this search's number), so nothing is cleared.
+   */
+  #search = null;
+
+  #searchArrays() {
+    const n = this.cols * this.rows;
+    let s = this.#search;
+    if ( !s || (s.g.length !== n) ) s = this.#search = {g: new Float32Array(n), from: new Int32Array(n), seen: new Uint32Array(n),
+      closed: new Uint32Array(n), mark: 0};
+    if ( ++s.mark >= 0xFFFFFFFF ) {
+      s.seen.fill(0);
+      s.closed.fill(0);
+      s.mark = 1;
+    }
+    return s;
+  }
+
+  /** (For tests: the arrays searches reuse.) */
+  get searchArrays() {
+    return this.#search;
+  }
+
+  /**
    * A* between two cells. Moving close to walls costs extra, so routes keep to the middle of corridors.
+   * @param {number} a
+   * @param {number} b
+   * @param {object} [options]
+   * @param {number} [options.wallAversion=1.2]
+   * @param {number} [options.maxNodes=200000]   Give up after looking at this many cells (null: not found)
    * @returns {number[]|null}  Cell indices from a to b
    */
   findPath(a, b, {wallAversion=1.2, maxNodes=200000}={}) {
     if ( !this.isWalkable(a) || !this.isWalkable(b) ) return null;
     if ( a === b ) return [a];
     const {cols} = this;
-    const n = cols * this.rows;
-    const g = new Float32Array(n).fill(Infinity);
-    const from = new Int32Array(n).fill(-1);
-    const closed = new Uint8Array(n);
+    const S = this.#searchArrays();
+    const {g: gs, from: froms, seen, closed: shut, mark} = S;
+    const g = i => ((seen[i] === mark) ? gs[i] : Infinity);
+    const from = i => ((seen[i] === mark) ? froms[i] : -1);
+    const closed = {has: i => shut[i] === mark, add: i => { shut[i] = mark; }};
     const bc = b % cols;
     const br = (b - bc) / cols;
     const h = i => {
@@ -405,14 +435,16 @@ export class NavGrid {
       return (Math.max(dx, dy) - Math.min(dx, dy)) + (SQRT2 * Math.min(dx, dy));
     };
     const heap = new Heap();
-    g[a] = 0;
+    gs[a] = 0;
+    froms[a] = -1;
+    seen[a] = mark;
     heap.push(a, h(a));
     let visited = 0;
     while ( heap.size ) {
       const i = heap.pop();
-      if ( closed[i] ) continue;
+      if ( closed.has(i) ) continue;
       if ( i === b ) break;
-      closed[i] = 1;
+      closed.add(i);
       if ( ++visited > maxNodes ) return null;
       const c = i % cols;
       const r = (i - c) / cols;
@@ -421,20 +453,21 @@ export class NavGrid {
         const nr = r + dr;
         if ( (nc < 0) || (nr < 0) || (nc >= cols) || (nr >= this.rows) ) continue;
         const j = (nr * cols) + nc;
-        if ( closed[j] || !this.canStep(i, j, dc, dr) ) continue;
+        if ( closed.has(j) || !this.canStep(i, j, dc, dr) ) continue;
         const near = wallAversion / Math.max(0.75, this.clearance[j]);
-        const ng = g[i] + (cost * (1 + near));
-        if ( ng < g[j] ) {
-          g[j] = ng;
-          from[j] = i;
+        const ng = gs[i] + (cost * (1 + near));
+        if ( ng < g(j) ) {
+          gs[j] = ng;
+          froms[j] = i;
+          seen[j] = mark;
           heap.push(j, ng + h(j));
         }
       }
     }
-    if ( from[b] < 0 ) return null;
+    if ( from(b) < 0 ) return null;
     const path = [b];
     for ( let i = b; i !== a; ) {
-      i = from[i];
+      i = from(i);
       path.push(i);
     }
     return path.reverse();
@@ -473,12 +506,17 @@ export class NavGrid {
     return out;
   }
 
-  /** A walkable route between two points, smoothed. Null when unreachable. */
-  route(p, q) {
+  /**
+   * A walkable route between two points, smoothed. Null when unreachable (or not found within `maxNodes` cells).
+   * @param {{x:number,y:number}} p
+   * @param {{x:number,y:number}} q
+   * @param {object} [options]   As findPath (maxNodes: how far to look)
+   */
+  route(p, q, options={}) {
     const a = this.nearestWalkable(p.x, p.y);
     const b = this.nearestWalkable(q.x, q.y);
     if ( (a < 0) || (b < 0) ) return null;
-    const cells = this.findPath(a, b);
+    const cells = this.findPath(a, b, options);
     return cells ? this.smooth(cells) : null;
   }
 

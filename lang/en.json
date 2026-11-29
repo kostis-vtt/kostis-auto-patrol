@@ -73,7 +73,7 @@
     "Error": {
       "NoHub": "Kostis's Auto-Patrol System needs the Kostis's Flying Paths module. Enable it in Manage Modules.",
       "NoAnimator": "Kostis's Auto-Patrol System moves NPCs with Kostis's Actual Animator. Enable it in Manage Modules.",
-      "Tainted": "The map image can't be read (it is served from another website). Upload it to your Foundry data folder and try again."
+      "Tainted": "The map image can't be read: it comes from another website (a CDN, S3 or The Forge's assets) that doesn't allow reading it (CORS). Allow your Foundry's address in that storage's CORS settings, or upload the image to your Foundry data folder, then scan again."
     },
     "Guide": {
       "How": {

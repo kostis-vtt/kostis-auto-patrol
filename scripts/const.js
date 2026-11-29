@@ -18,7 +18,10 @@ export const FLAG_TEMP = "temp";
 /** Scene flag: the patrols held for a combat on the scene ([animId]), set going again when it ends. */
 export const FLAG_PAUSED = "combatPaused";
 
-/** Scene flag: the patrol NPCs held while the game is paused ([tokenId]), set going again when it resumes. */
+/**
+ * Scene flag: the patrol NPCs held while the game is paused ({[tokenId]: true}; an array in earlier builds), set going
+ * again when it resumes. An object, so holds made at the same moment add up (Foundry merges them).
+ */
 export const FLAG_HELD = "pauseHeld";
 
 /** Scene flag: the options of the last scan of each level ({[levelId or "_"]: {samples, sensitivity, …}}). */
@@ -28,6 +31,17 @@ export const FLAG_SCAN = "scanOptions";
 export const NO_HISTORY = "kfpNoHistory";
 
 export const DEL = () => globalThis._del ?? new foundry.data.operators.ForcedDeletion();
+
+export const REPLACE = v => (globalThis._replace ? globalThis._replace(v) : foundry.data.operators.ForcedReplacement.create(v));
+
+/**
+ * Options for scene updates that only change this module's flags: nothing shown in the Scenes sidebar (or the scene's
+ * sheet) changes, so it isn't drawn again on every client.
+ */
+export const FLAGS_ONLY = Object.freeze({render: false});
+
+/** The hub relay request that has the active GM start, stop or forget patrols (it looks after patrol NPCs). */
+export const RELAY_PATROLS = `${MODULE_ID}.patrols`;
 
 /** The hub's maths (seeded randomness, hashes): the hub is required. */
 export function hubMath() {

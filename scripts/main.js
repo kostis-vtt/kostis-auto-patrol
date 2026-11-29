@@ -1,7 +1,7 @@
 // Kostis's Auto-Patrol System — entry point. Part of the Kostis's Flying Paths family (requires the hub and the
 // animator).
 
-import {ANIMATOR_ID, FLAG_GENERATED, FLAG_HINTS, FLAG_PATROLS, FLAG_SCAN, HUB_ID, MODULE_ID} from "./const.js";
+import {ANIMATOR_ID, FLAG_GENERATED, FLAG_HINTS, FLAG_PATROLS, FLAG_SCAN, HUB_ID, MODULE_ID, RELAY_PATROLS} from "./const.js";
 import {Scanner} from "./scanner.js";
 import {Patroller} from "./patroller.js";
 import {Behaviour} from "./behaviour.js";
@@ -72,7 +72,7 @@ Hooks.once("init", () => {
   reg("pauseOnSpot", Boolean, false);
   reg("pauseInCombat", Boolean, true);
   game.keybindings.register(MODULE_ID, "openPlanner", {
-    name: "KAP.Keybindings.OpenPlanner", editable: [],
+    name: "KAP.Keybindings.OpenPlanner", editable: [], restricted: true,
     onDown: () => {
       PatrolPlanner.open();
       return true;
@@ -162,6 +162,8 @@ Hooks.once("kostisFlyingPaths.register", hub => {
   hub.registerSubmodule({
     id: MODULE_ID,
     open: () => PatrolPlanner.open(),
+    // The planner is for the GM: players aren't offered it
+    canOpen: () => game.user.isGM,
     actions: [
       {label: "Scan this map", icon: "fa-solid fa-satellite-dish", visible: () => game.user.isGM, run: async () => {
         PatrolPlanner.open({tab: "scan"});
@@ -169,6 +171,8 @@ Hooks.once("kostisFlyingPaths.register", hub => {
       {label: "Patrols", icon: "fa-solid fa-route", visible: () => game.user.isGM, run: () => PatrolPlanner.open({tab: "patrols"})}
     ]
   });
+  // Another GM's Start, Stop and Remove are carried out by the active GM, who looks after patrol NPCs
+  hub.relay?.register?.(RELAY_PATROLS, (request, user) => Patroller.onRelay(request, user));
   const gm = () => game.user.isGM;
   hub.registerTool({
     name: "kapPlanner", submodule: MODULE_ID, order: 30, button: true, visible: gm,
@@ -184,6 +188,8 @@ Hooks.once("kostisFlyingPaths.register", hub => {
         // The map overlay shows while a brush is in use (or the planner is open)
         activate: () => {
           Overlay.brush = true;
+          // The planner steps aside while you paint (the guide's Planner button opens it again)
+          PatrolPlanner.closeForMapWork();
           Overlay.draw();
         },
         deactivate: () => {
@@ -200,14 +206,35 @@ Hooks.once("kostisFlyingPaths.register", hub => {
 /*  Lifecycle                                   */
 /* -------------------------------------------- */
 
+/** Was this client the active GM the last time that was checked (it then looks after patrol NPCs)? */
+let wasActiveGM = false;
+
+/**
+ * This client has just become the active GM (at load, or when the GM before it left): tidy up the walks left behind
+ * on the viewed scene and let go of NPCs held for a pause that ended meanwhile.
+ * @param {object} [options]
+ * @param {boolean} [options.sweep=true]   (At load the canvas has just been drawn and swept already)
+ */
+function takeOver({sweep=true}={}) {
+  if ( sweep && canvas?.scene ) Behaviour.sweep().catch(err => console.error(`${MODULE_ID} | sweep`, err));
+  if ( !game.paused ) Behaviour.releaseAll().catch(err => console.error(`${MODULE_ID} | pause`, err));
+}
+
 Hooks.once("ready", () => {
   if ( !game.modules.get(HUB_ID)?.active ) ui.notifications.error("KAP.Error.NoHub", {localize: true, permanent: true});
   if ( !game.modules.get(ANIMATOR_ID)?.active ) ui.notifications.warn("KAP.Error.NoAnimator", {localize: true});
   Behaviour.start();
-  // NPCs held for a pause that ended while this GM was away
-  if ( game.users.activeGM?.isSelf && !game.paused ) {
-    for ( const scene of game.scenes ) Behaviour.release(scene).catch(err => console.error(`${MODULE_ID} | pause`, err));
-  }
+  wasActiveGM = !!game.users.activeGM?.isSelf;
+  // NPCs held for a pause that ended while no GM was here (once: the canvas was drawn and swept just before)
+  if ( wasActiveGM ) takeOver({sweep: false});
+});
+
+// The active GM changes when a GM joins or leaves: the one it is now takes over (only when that changed)
+Hooks.on("userConnected", () => {
+  const now = !!game.users.activeGM?.isSelf;
+  const became = now && !wasActiveGM;
+  wasActiveGM = now;
+  if ( became && game.ready ) takeOver();
 });
 
 Hooks.on("canvasReady", () => {
@@ -215,13 +242,12 @@ Hooks.on("canvasReady", () => {
   // A new scene starts afresh; another level of the same scene keeps chases and walks back going
   Behaviour.canvasReady(scene);
   Scanner.loadOptions(scene);
-  Overlay.planning = !!PatrolPlanner.instance;
+  Overlay.planning = !!PatrolPlanner.instance?.rendered;
   Overlay.draw();
   PatrolPlanner.refresh();
   if ( !scene || !game.users.activeGM?.isSelf ) return;
   // Walks interrupted by a reload or a scene change
   Behaviour.sweep().catch(err => console.error(`${MODULE_ID} | sweep`, err));
-  if ( !game.paused ) Behaviour.release(scene).catch(err => console.error(`${MODULE_ID} | pause`, err));
   // Patrols here: scan the map once the browser has a moment, so routes are ready when a door closes or someone is
   // spotted (and any door closed meanwhile is routed around)
   if ( Patroller.hasActive(scene) ) whenIdle(() => prepareRoutes(scene));
@@ -247,7 +273,9 @@ Hooks.on("pauseGame", paused => {
 });
 
 // Walls changed: navigation must know (patrols route around every movement wall, and a door that closes on a route
-// sends that patrol around it). Many walls change at once when they are generated: handle them together.
+// sends that patrol around it). Many walls change at once when they are generated: handle them together. Changes
+// that don't touch movement (a wall's sight or light, a sight-only wall) are left alone, and walls the particle
+// module keeps moving with its particles (obstacles, effect walls) rebuild navigation at most once a second.
 const navChanged = foundry.utils.debounce(async () => {
   const scene = canvas.scene;
   if ( !scene ) return;
@@ -268,21 +296,57 @@ const navChanged = foundry.utils.debounce(async () => {
     }
   }
 }, 250);
-const wallsChanged = doc => {
-  if ( doc.parent === canvas.scene ) navChanged();
+
+/** Wall fields that change where you can walk. */
+const MOVEMENT_FIELDS = ["c", "move", "door", "ds", "levels"];
+
+/** Does a wall block movement (when shut)? */
+const blocksMovement = doc => (doc?.move ?? 0) !== (CONST.WALL_MOVEMENT_TYPES?.NONE ?? 0);
+
+/** A wall the particle module keeps in step with its particles (they can move every few moments). */
+const isParticleWall = doc => {
+  const f = doc?.flags?.["kostis-particle-effects"];
+  return !!(f?.obstacle || f?.effectWall);
 };
-Hooks.on("createWall", wallsChanged);
-Hooks.on("updateWall", wallsChanged);
-Hooks.on("deleteWall", wallsChanged);
+
+/** Navigation rebuilds for particle walls: at most one a second. */
+const PARTICLE_GAP = 1000;
+let particleTimer = null;
+let particleLast = 0;
+function particleWallsChanged() {
+  if ( particleTimer ) return;
+  const wait = Math.max(0, PARTICLE_GAP - (Date.now() - particleLast));
+  particleTimer = setTimeout(() => {
+    particleTimer = null;
+    particleLast = Date.now();
+    navChanged();
+  }, wait);
+}
+
+/** A wall was created, changed or deleted: does navigation need to know? */
+function wallsChanged(doc, changed) {
+  if ( doc.parent !== canvas.scene ) return;
+  if ( changed ) {
+    if ( !MOVEMENT_FIELDS.some(k => k in changed) ) return;
+    // (A sight-only wall that stays one: nothing to walk around)
+    if ( !("move" in changed) && !blocksMovement(doc) ) return;
+  } else if ( !blocksMovement(doc) ) return;
+  if ( isParticleWall(doc) ) particleWallsChanged();
+  else navChanged();
+}
+Hooks.on("createWall", doc => wallsChanged(doc, null));
+Hooks.on("updateWall", (doc, changed) => wallsChanged(doc, changed ?? {}));
+Hooks.on("deleteWall", doc => wallsChanged(doc, null));
 
 Hooks.on("updateScene", (scene, changed, _options, userId) => {
   if ( scene !== canvas.scene ) return;
   const ours = foundry.utils.hasProperty(changed, `flags.${MODULE_ID}`) ? changed.flags[MODULE_ID] : null;
   if ( !ours ) return;
-  // Another GM scanned a level with other options: scan it again with those when it's next needed
+  // Another GM scanned a level with other options: scan it again with those when it's next needed. The planner
+  // shows them too, unless its scan settings are being changed right now (not scanned with yet).
   if ( (FLAG_SCAN in ours) && (userId !== game.user.id) ) {
     for ( const level of Object.keys(ours[FLAG_SCAN] ?? {}) ) Scanner.drop(scene, level === "_" ? null : level);
-    Scanner.loadOptions(scene);
+    if ( !Scanner.optionsEdited ) Scanner.loadOptions(scene);
   }
   // (Walks starting and ending, NPCs held for a pause: nothing the planner or the map shows)
   if ( [FLAG_HINTS, FLAG_PATROLS, FLAG_SCAN].some(k => k in ours) ) redraw();

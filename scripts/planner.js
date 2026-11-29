@@ -27,7 +27,8 @@ export class PatrolPlanner extends HandlebarsApplicationMixin(ApplicationV2) {
 
   static DEFAULT_OPTIONS = {
     id: "kap-planner",
-    classes: ["kfp-app", "kap-planner"],
+    // Always dark (its colours are made for it), whatever the interface theme, as the family's tool guide is
+    classes: ["kfp-app", "kap-planner", "themed", "theme-dark"],
     window: {title: `${MODULE_TITLE}`, icon: "fa-solid fa-person-military-pointing", resizable: true},
     position: {width: 560, height: 760},
     actions: {
@@ -54,12 +55,23 @@ export class PatrolPlanner extends HandlebarsApplicationMixin(ApplicationV2) {
     main: {template: `modules/${MODULE_ID}/templates/planner.hbs`, scrollable: [".kap-scroll"]}
   };
 
+  /** Open the planner (GM only: players aren't offered it). */
   static open({tab}={}) {
+    if ( !game.user?.isGM ) return null;
     this.#instance ??= new this();
     if ( tab ) this.#instance.#tab = tab;
     this.#instance.render({force: true});
     this.#instance.bringToFront?.();
     return this.#instance;
+  }
+
+  /**
+   * Close the planner while you work on the map (painting hints): the whole map is free. The same planner, with
+   * what you chose in it, opens again from the brush's guide (Planner) or the controls.
+   */
+  static closeForMapWork() {
+    const app = this.#instance;
+    if ( app?.rendered ) Promise.resolve(app.close({mapWork: true})).catch(() => null);
   }
 
   static get instance() {
@@ -147,7 +159,7 @@ export class PatrolPlanner extends HandlebarsApplicationMixin(ApplicationV2) {
     };
     if ( !scene ) return ctx;
 
-    // Map tab
+    // Map tab (rooms are worked out only when it is shown)
     ctx.scanned = !!r;
     ctx.scanFields = Object.entries(SCAN_FIELDS).map(([key, f]) => ({key, ...f, value: Scanner.options[key]}));
     ctx.includeEdges = Scanner.options.includeEdges;
@@ -155,7 +167,7 @@ export class PatrolPlanner extends HandlebarsApplicationMixin(ApplicationV2) {
     ctx.hints = hints.floor.length + hints.wall.length;
     ctx.generated = generatedWalls(scene).length;
     ctx.existing = movementWalls(scene).length;
-    if ( r ) {
+    if ( r && (this.#tab === "scan") ) {
       ctx.stats = {
         floor: Math.round(r.vision.floorShare * 100),
         proposed: r.proposed.length,
@@ -231,6 +243,8 @@ export class PatrolPlanner extends HandlebarsApplicationMixin(ApplicationV2) {
     // (A brush in use keeps the map overlay)
     Overlay.planning = false;
     Overlay.draw();
+    // Closed for map work: the same planner opens again (the patrol choices made in it are kept)
+    if ( options?.mapWork ) return;
     PatrolPlanner.#instance = null;
   }
 
@@ -241,6 +255,8 @@ export class PatrolPlanner extends HandlebarsApplicationMixin(ApplicationV2) {
     const value = el.type === "checkbox" ? el.checked : (el.type === "range" || el.type === "number" ? Number(el.value) : el.value);
     if ( name.startsWith("scan.") ) {
       Scanner.options[name.slice(5)] = value;
+      // (Not scanned with yet: another GM's scan won't put other values in its place)
+      Scanner.optionsEdited = true;
       return;
     }
     if ( name.startsWith("overlay.") ) {
@@ -301,14 +317,17 @@ export class PatrolPlanner extends HandlebarsApplicationMixin(ApplicationV2) {
 
   static #onPaintFloor() {
     hub()?.activateTool("kapFloor");
+    PatrolPlanner.closeForMapWork();
   }
 
   static #onPaintWall() {
     hub()?.activateTool("kapWall");
+    PatrolPlanner.closeForMapWork();
   }
 
   static #onEraseHints() {
     hub()?.activateTool("kapErase");
+    PatrolPlanner.closeForMapWork();
   }
 
   static async #onUndo() {

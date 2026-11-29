@@ -2,7 +2,7 @@
 // a right-click with either brush) to take hints away. Stored in the scene's flags (scene pixels); every change can
 // be undone (Ctrl+Z, the guide's Undo button, the History window), and quick clicks in a row are one step.
 
-import {FLAG_HINTS, HUB_ID, MODULE_ID} from "./const.js";
+import {FLAGS_ONLY, FLAG_HINTS, HUB_ID, MODULE_ID} from "./const.js";
 
 const hub = () => game.modules.get(HUB_ID)?.api;
 const REPLACE = v => (globalThis._replace ? globalThis._replace(v) : foundry.data.operators.ForcedReplacement.create(v));
@@ -36,8 +36,8 @@ export class Hints {
    */
   static async #write(scene, next, label, merge) {
     const before = this.get(scene);
-    await scene.update({flags: {[MODULE_ID]: {[FLAG_HINTS]: REPLACE(next)}}});
-    hub()?.history?.push(label, () => scene.update({flags: {[MODULE_ID]: {[FLAG_HINTS]: REPLACE(before)}}}),
+    await scene.update({flags: {[MODULE_ID]: {[FLAG_HINTS]: REPLACE(next)}}}, FLAGS_ONLY);
+    hub()?.history?.push(label, () => scene.update({flags: {[MODULE_ID]: {[FLAG_HINTS]: REPLACE(before)}}}, FLAGS_ONLY),
       {sceneId: scene.id, module: MODULE_ID, ...(merge ? {merge: `${MODULE_ID}.${merge}`} : {})});
   }
 

@@ -24,6 +24,26 @@ The module got its own repository at version 1.2.1; the entries before it are su
 - Removing a patrol (or undoing its generation) ends its NPCs' chases and walks back and deletes their walks; a walk
   being set up when its patrol is stopped never starts.
 - Combat on a scene without patrols no longer writes to the scene.
+- Pausing and resuming quickly no longer leaves NPCs frozen, NPCs held at the same moment are all let go, and NPCs
+  held for a pause are let go once on load (it happened twice).
+- With several GMs: another GM's Start, Stop and Remove are carried out by the active GM, who looks after patrol NPCs
+  (they could be left walking a route nobody watched). When the active GM leaves, the next one takes over. An NPC
+  sent home while it is busy goes as soon as it is free.
+- NPCs on a level you aren't viewing see with that level's walls, at their own elevation, and a scan uses the walls of
+  the level it started on. The scans of levels where NPCs are chasing or walking back are kept in memory.
+- Speed is read from dnd5e, pf2e and the usual fields of other systems, and measured on the scene's grid (its
+  distance and units: 1.5 m squares, 10 ft squares).
+- An NPC watching someone turns at most once a second, by 15° or more (it could send several token updates a second).
+- Navigation is rebuilt only when a wall change affects movement; the particle module's walls rebuild it at most once
+  a second. Route searches reuse their memory, and chases search a smaller area.
+- Patrol changes no longer redraw the Scenes sidebar on every client.
+- The planner: players aren't offered it; it closes while you paint hints (the brush's *Planner* button opens it
+  again as it was); automatic scans and other GMs' scans no longer reset its scan sliders; rooms are only worked out
+  for the Map tab; each NPC has a *Show on the map* button; *Squads within* is now *Group NPCs closer than
+  (squares)*; it says that only the scene the active GM is viewing is watched; it stays dark with Foundry's light
+  theme, and its icon-only buttons have labels for screen readers.
+- Maps hosted on another website (CDN, S3, The Forge): when the image can't be read, it is loaded again asking for
+  permission (CORS); if that fails too, the message says why and what to do.
 - Less memory: a scan keeps the floor mask, not the captured map; the map overlay's textures go with the canvas.
 - Uses the hub's seeded randomness. Needs Kostis's Flying Paths 1.4.0 and Kostis's Actual Animator 1.6.0.
 

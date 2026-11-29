@@ -2,8 +2,9 @@
 # 1. checks the tag against the version in module.json, and that every file the manifest loads exists;
 # 2. fills in this repository's links (manifest, download, issues, readme, changelog) and the manifests of the family's
 #    other modules, which live in repositories named after their ids under the same owner;
-# 3. zips the module (without the tests and repository files) and attaches module.json and module.zip to a GitHub
-#    release, with this version's section of CHANGELOG.md as its notes.
+# 3. runs the tests (with the family's other modules beside it, as they are in their repositories now);
+# 4. zips the module (without the tests and repository files) and attaches module.json and module.zip to a GitHub
+#    release, with this version's section of CHANGELOG.md as its notes. A version already published is never replaced.
 name: Release
 
 on:
@@ -20,6 +21,23 @@ jobs:
       - name: Check out
         uses: actions/checkout@v6
 
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Run the tests
+        run: |
+          OWNER="${GITHUB_REPOSITORY%%/*}"
+          SELF="${GITHUB_REPOSITORY##*/}"
+          for m in kostis-flying-paths kostis-actual-animator kostis-particle-effects kostis-auto-patrol; do
+            if [ "$m" != "$SELF" ]; then git clone --depth 1 "https://github.com/$OWNER/$m.git" "../$m"; fi
+          done
+          for t in tests/*.test.mjs; do
+            echo "== $t"
+            node "$t"
+          done
+
       - name: Prepare module.json and the release notes
         run: node .github/scripts/prepare-release.mjs "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY"
 
@@ -32,7 +50,7 @@ jobs:
         run: |
           TITLE="$(node -p "const m = require('./module.json'); m.title + ' ' + m.version")"
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" module.json module.zip --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" module.json module.zip --verify-tag --title "$TITLE" --notes-file release-notes.md
+            echo "::error::$GITHUB_REF_NAME is already published: make a new version instead of replacing it."
+            exit 1
           fi
+          gh release create "$GITHUB_REF_NAME" module.json module.zip --verify-tag --title "$TITLE" --notes-file release-notes.md

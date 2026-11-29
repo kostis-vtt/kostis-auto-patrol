@@ -2,7 +2,7 @@
 // kept in memory, one per scene level (they are quick to recompute); the options each level was scanned with are
 // kept in the scene's flags, so after a reload, a level switch or another GM's scan it is scanned the same way.
 
-import {FLAG_GENERATED, FLAG_HINTS, FLAG_PATROLS, FLAG_SCAN, MODULE_ID} from "./const.js";
+import {FLAGS_ONLY, FLAG_GENERATED, FLAG_HINTS, FLAG_PATROLS, FLAG_SCAN, MODULE_ID} from "./const.js";
 import {captureScene} from "./capture.js";
 import {analyzeMap} from "./vision.js";
 import {wallSegments} from "./contours.js";
@@ -78,17 +78,31 @@ export class Scanner {
   /** Scans kept in memory, by "sceneId:levelId" (most recently made last). */
   static #results = new Map();
 
-  /** How many scans are kept (the viewed scene's levels, and a few more). */
+  /** How many scans are kept (the viewed scene's levels, and a few more). Scans NPCs are walking on are kept too. */
   static KEEP = 6;
 
-  /** Options of the last scan (also the defaults for the next). */
+  /** The keys (keyOf) of scans in use right now: never let go to make room (set by Behaviour). */
+  static inUse = () => [];
+
+  /**
+   * The planner's scan settings (also the defaults for the next scan the GM starts). Automatic scans use a copy of
+   * a level's own options and leave these alone.
+   */
   static options = {...DEFAULTS};
+
+  /** The planner's scan settings were changed and not scanned with yet: other GMs' scans don't overwrite them. */
+  static optionsEdited = false;
 
   /** How the map is read into pixels (replaceable, e.g. by tests). */
   static capture = options => captureScene(options);
 
   static #key(sceneId, levelId) {
     return `${sceneId}:${levelId ?? ""}`;
+  }
+
+  /** The key a scan is kept under. */
+  static keyOf(sceneId, levelId) {
+    return this.#key(sceneId, levelId);
   }
 
   /**
@@ -141,6 +155,7 @@ export class Scanner {
 
   /** A level was opened: the options it was last scanned with become the defaults (the planner's sliders show them). */
   static loadOptions(scene=canvas?.scene) {
+    this.optionsEdited = false;
     this.options = {...DEFAULTS};
     const stored = scene?.getFlag?.(MODULE_ID, FLAG_SCAN)?.[levelKey(viewedLevel())];
     if ( stored && (typeof stored === "object") ) for ( const k of SCAN_KEYS ) if ( k in stored ) this.options[k] = stored[k];
@@ -207,9 +222,12 @@ export class Scanner {
   static async scan({image, ...options}={}, {remember=true}={}) {
     const scene = canvas.scene;
     if ( !scene ) return null;
-    const levelId = viewedLevel();
-    const opts = Object.assign(this.options, options);
-    image ??= this.capture({samples: opts.samples});
+    // The level it starts on: its walls are used even if the view moves to another level meanwhile
+    const level = canvas.level ?? null;
+    const levelId = level?.id ?? null;
+    // A scan the GM starts uses (and keeps) the planner's settings; an automatic one a copy of its level's own
+    const opts = remember ? Object.assign(this.options, options) : {...this.options, ...options};
+    image ??= await this.capture({samples: opts.samples});
     const toSample = p => ({x: (p.x - image.sceneX) / image.grid * image.S, y: (p.y - image.sceneY) / image.grid * image.S});
     const hints = scene.getFlag(MODULE_ID, FLAG_HINTS) ?? {};
     // Let the browser breathe before the heavy part
@@ -230,7 +248,7 @@ export class Scanner {
       image.sceneX + ((x0 / image.S) * image.grid), image.sceneY + ((y0 / image.S) * image.grid),
       image.sceneX + ((x1 / image.S) * image.grid), image.sceneY + ((y1 / image.S) * image.grid)
     ];
-    const existing = movementWalls(scene);
+    const existing = movementWalls(scene, level);
     const proposed = wallSegments(vision.mask, vision.W, vision.H, {S: image.S, edges: opts.includeEdges})
       .map(toScene)
       .filter(w => !this.#covered(w, existing, image.grid * 0.3));
@@ -243,7 +261,10 @@ export class Scanner {
       options: {...opts}, at: Date.now(), rev: 0});
     this.#keep(result);
     this.#failed.delete(this.#key(scene.id, levelId));
-    if ( remember ) await this.#rememberOptions(scene, levelId, opts);
+    if ( remember ) {
+      this.optionsEdited = false;
+      await this.#rememberOptions(scene, levelId, opts);
+    }
     Hooks.callAll(`${MODULE_ID}.scanned`, result);
     return result;
   }
@@ -252,7 +273,19 @@ export class Scanner {
     const key = this.#key(result.sceneId, result.levelId);
     this.#results.delete(key);
     this.#results.set(key, result);
-    while ( this.#results.size > this.KEEP ) this.#results.delete(this.#results.keys().next().value);
+    if ( this.#results.size <= this.KEEP ) return;
+    // The oldest go first, except scans NPCs are walking on (a chase or a walk back on another level)
+    let pinned;
+    try {
+      pinned = new Set(this.inUse?.() ?? []);
+    } catch(err) {
+      pinned = new Set();
+    }
+    pinned.add(key);
+    for ( const k of [...this.#results.keys()] ) {
+      if ( this.#results.size <= this.KEEP ) break;
+      if ( !pinned.has(k) ) this.#results.delete(k);
+    }
   }
 
   /** Keep a level's scan options in the scene's flags (when they changed). */
@@ -261,7 +294,7 @@ export class Scanner {
     const stored = scene.getFlag(MODULE_ID, FLAG_SCAN)?.[levelKey(levelId)] ?? {};
     const next = Object.fromEntries(SCAN_KEYS.map(k => [k, opts[k]]));
     if ( SCAN_KEYS.every(k => stored[k] === next[k]) ) return;
-    await scene.update({flags: {[MODULE_ID]: {[FLAG_SCAN]: {[levelKey(levelId)]: next}}}});
+    await scene.update({flags: {[MODULE_ID]: {[FLAG_SCAN]: {[levelKey(levelId)]: next}}}}, FLAGS_ONLY);
   }
 
   /**

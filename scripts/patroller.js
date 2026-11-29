@@ -1,7 +1,7 @@
 // Patrols on a scene: generate them from a scan (one animator animation per NPC or squad), start, stop and remove
 // them. Which animations are patrols, and how their NPCs react to intruders, is kept in the scene's flags.
 
-import {ANIMATOR_ID, DEL, FLAG_PATROLS, HUB_ID, MODULE_ID, hubMath} from "./const.js";
+import {ANIMATOR_ID, DEL, FLAGS_ONLY, FLAG_PATROLS, HUB_ID, MODULE_ID, RELAY_PATROLS, hubMath} from "./const.js";
 import {CELLS_PER_SQUARE, Scanner} from "./scanner.js";
 import {patrolAnimation, planWaypoints, routeLegs, squads} from "./patrols.js";
 import {Behaviour, levelOf, onLevel} from "./behaviour.js";
@@ -18,6 +18,46 @@ const center = d => {
   const g = d.parent.dimensions.size;
   return {x: d.x + ((d.width * g) / 2), y: d.y + ((d.height * g) / 2)};
 };
+
+/**
+ * The hub's relay, when this client isn't the active GM: patrol NPCs are looked after on the active GM's client
+ * (it watches, chases and walks them back), so starting and stopping patrols happens there.
+ */
+function relayToGM() {
+  if ( !game.users.activeGM || game.users.activeGM.isSelf ) return null;
+  const relay = game.modules.get(HUB_ID)?.api?.relay;
+  return typeof relay?.call === "function" ? relay : null;
+}
+
+/** Lengths in metres, by the names systems and scenes give their units. */
+const METRES = {ft: 0.3048, feet: 0.3048, foot: 0.3048, m: 1, meter: 1, meters: 1, metre: 1, metres: 1, km: 1000,
+  kilometer: 1000, kilometers: 1000, kilometre: 1000, kilometres: 1000, mi: 1609.344, mile: 1609.344, miles: 1609.344,
+  yd: 0.9144, yard: 0.9144, yards: 0.9144};
+const metresPer = units => METRES[String(units ?? "").trim().toLowerCase().replace(/\.$/, "")] ?? null;
+
+/**
+ * How far a creature walks in a round, and in what units, from its actor: dnd5e, pf2e, and the usual places other
+ * systems keep it. Value 0 when there is none.
+ * @returns {{value: number, units: string|null}}
+ */
+export function actorSpeed(actor) {
+  const sys = actor?.system ?? {};
+  const num = v => {
+    const n = Number(v?.value ?? v);
+    return (Number.isFinite(n) && (n > 0)) ? n : 0;
+  };
+  if ( game.system?.id === "dnd5e" ) {
+    const mv = sys.attributes?.movement ?? {};
+    return {value: num(mv.walk) || num(mv.fly) || num(mv.swim) || num(mv.climb), units: mv.units || "ft"};
+  }
+  if ( game.system?.id === "pf2e" ) {
+    return {value: num(sys.attributes?.speed?.total) || num(sys.attributes?.speed) || num(sys.movement?.speeds?.land), units: "ft"};
+  }
+  const mv = sys.attributes?.movement ?? sys.movement ?? {};
+  const value = num(mv.walk) || num(mv.land) || num(mv.base) || num(mv.fly) || num(sys.attributes?.speed)
+    || num(sys.speed?.walk) || num(sys.speed) || ((typeof mv !== "object") ? num(mv) : 0);
+  return {value, units: mv.units ?? sys.attributes?.speed?.units ?? sys.speed?.units ?? null};
+}
 
 /** Patrol settings stored per patrol. */
 export function normalizePatrol(p={}) {
@@ -88,15 +128,22 @@ export class Patroller {
     });
   }
 
-  /** Patrol speed in squares per second, from the actor's movement (30 ft walk ≈ 1 square/s). */
+  /**
+   * Patrol speed in squares per second: a creature walks its speed in a round of 6 seconds, measured on the scene's
+   * grid (its distance per square and its units). 30 ft on 5 ft squares is 1 square a second.
+   */
   static speedOf(doc) {
-    const mv = doc.actor?.system?.attributes?.movement ?? doc.actor?.system?.movement ?? {};
-    const walk = Number(mv.walk) || 0;
-    const fly = Number(mv.fly) || 0;
-    const base = walk || fly || 30;
-    const units = String(mv.units ?? "ft");
-    const feet = units === "m" ? base * 3.33 : base;
-    return Math.min(2.2, Math.max(0.5, feet / 30));
+    const scene = doc.parent;
+    const perSquare = Number(scene?.grid?.distance ?? scene?.dimensions?.distance) || 5;
+    const {value, units} = actorSpeed(doc.actor);
+    // (No speed on the actor: an ordinary walker, 6 squares a round)
+    let squares = 6;
+    if ( value ) {
+      const from = metresPer(units);
+      const to = metresPer(scene?.grid?.units);
+      squares = ((from && to) ? (value * from) / to : value) / perSquare;
+    }
+    return Math.min(2.2, Math.max(0.5, squares / 6));
   }
 
   /** Sample a path shape exactly as the animator will draw it (for the wall check). */
@@ -165,7 +212,7 @@ export class Patroller {
       flags[anim.id] = entry;
       created.push({animId: anim.id, ...entry});
     }
-    if ( Object.keys(flags).length ) await scene.update({flags: {[MODULE_ID]: {[FLAG_PATROLS]: flags}}});
+    if ( Object.keys(flags).length ) await scene.update({flags: {[MODULE_ID]: {[FLAG_PATROLS]: flags}}}, FLAGS_ONLY);
     const madeIds = created.map(p => p.animId);
     remember(game.i18n.format("KAP.Undo.Generate", {count: created.length}), async () => {
       await this.#take(scene, null, madeIds);
@@ -185,17 +232,21 @@ export class Patroller {
 
   /**
    * Start patrols (all of the scene's, or some by animation id). NPCs that have wandered off their route walk
-   * back to it around walls first (the animator alone would take the straight line).
+   * back to it around walls first (the animator alone would take the straight line). Done by the active GM (asked
+   * through the hub when this is another GM).
    */
-  static async start(animIds, {walkHome=true}={}) {
+  static async start(animIds, {walkHome=true, scene=canvas.scene}={}) {
+    if ( !scene ) return;
+    const relay = relayToGM();
+    // (Sending NPCs home may scan the map on the active GM first: give it time)
+    if ( relay ) return relay.call(RELAY_PATROLS, {action: "start", sceneId: scene.id, animIds: animIds ?? null, walkHome}, {timeout: 120000});
     const api = kaa();
-    const scene = canvas.scene;
     const grid = scene.dimensions.size;
     const patrols = this.list(scene).filter(p => p.exists && (!animIds || animIds.includes(p.animId)));
     if ( !patrols.length ) return;
     const off = patrols.filter(p => p.active !== true);
     if ( off.length ) {
-      await scene.update({flags: {[MODULE_ID]: {[FLAG_PATROLS]: Object.fromEntries(off.map(p => [p.animId, {active: true}]))}}});
+      await scene.update({flags: {[MODULE_ID]: {[FLAG_PATROLS]: Object.fromEntries(off.map(p => [p.animId, {active: true}]))}}}, FLAGS_ONLY);
     }
     for ( const p of patrols ) {
       const home = this.routeStart(api.getAnimation(p.animId, scene));
@@ -211,22 +262,41 @@ export class Patroller {
         else direct.push(id);
       }
       if ( !direct.length ) continue;
-      await api.play(p.animId, direct);
+      await api.play(p.animId, direct, {scene});
       // While the game is paused they wait, and set off when it resumes
       if ( game.paused ) await Behaviour.hold(scene, direct);
     }
   }
 
-  /** Stop patrols: their NPCs stay where they stand, and won't set off again on their own. */
-  static async stop(animIds) {
+  /** Stop patrols: their NPCs stay where they stand, and won't set off again on their own. (Active GM, as start.) */
+  static async stop(animIds, {scene=canvas.scene}={}) {
+    if ( !scene ) return;
+    const relay = relayToGM();
+    if ( relay ) return relay.call(RELAY_PATROLS, {action: "stop", sceneId: scene.id, animIds: animIds ?? null});
     const api = kaa();
-    const scene = canvas.scene;
     const patrols = this.list(scene).filter(p => !animIds || animIds.includes(p.animId));
     if ( !patrols.length ) return;
-    await scene.update({flags: {[MODULE_ID]: {[FLAG_PATROLS]: Object.fromEntries(patrols.map(p => [p.animId, {active: false}]))}}});
+    await scene.update({flags: {[MODULE_ID]: {[FLAG_PATROLS]: Object.fromEntries(patrols.map(p => [p.animId, {active: false}]))}}}, FLAGS_ONLY);
     const tokens = patrols.flatMap(p => p.tokens).filter(id => scene.tokens.has(id));
     await Behaviour.forget(tokens);
-    if ( tokens.length ) await api.stop(tokens, {mode: "here"});
+    if ( tokens.length ) await api.stop(tokens, {mode: "here", scene});
+  }
+
+  /**
+   * What another GM asked the active GM to do (through the hub's relay): start or stop patrols, or forget NPCs
+   * (their patrol was removed). Only GMs may ask.
+   * @param {{action: string, sceneId?: string, animIds?: string[]|null, tokenIds?: string[], walkHome?: boolean}} request
+   * @param {User} user   Who asked
+   */
+  static async onRelay({action, sceneId, animIds, tokenIds, walkHome=true}={}, user) {
+    if ( !user?.isGM ) throw new Error("Only a GM can start or stop patrols");
+    if ( action === "forget" ) return Behaviour.forget(Array.isArray(tokenIds) ? tokenIds : []);
+    const scene = game.scenes.get(sceneId);
+    if ( !scene ) throw new Error(`no scene ${sceneId}`);
+    const ids = Array.isArray(animIds) ? animIds : undefined;
+    if ( action === "start" ) return this.start(ids, {walkHome, scene});
+    if ( action === "stop" ) return this.stop(ids, {scene});
+    throw new Error(`unknown patrol request "${action}"`);
   }
 
   /** The points a patrol's route visits (read off the route for patrols made before they were kept). */
@@ -306,7 +376,7 @@ export class Patroller {
       }, {scene, undo: false});
       changed++;
     }
-    if ( Object.keys(flags).length ) await scene.update({flags: {[MODULE_ID]: {[FLAG_PATROLS]: flags}}});
+    if ( Object.keys(flags).length ) await scene.update({flags: {[MODULE_ID]: {[FLAG_PATROLS]: flags}}}, FLAGS_ONLY);
     return changed;
   }
 
@@ -346,7 +416,7 @@ export class Patroller {
     for ( const p of doomed ) {
       if ( api && p.exists ) await api.deleteAnimation(p.animId, {scene});
     }
-    await scene.update({flags: {[MODULE_ID]: {[FLAG_PATROLS]: Object.fromEntries(doomed.map(p => [p.animId, DEL()]))}}});
+    await scene.update({flags: {[MODULE_ID]: {[FLAG_PATROLS]: Object.fromEntries(doomed.map(p => [p.animId, DEL()]))}}}, FLAGS_ONLY);
     return saved;
   }
 
@@ -364,8 +434,8 @@ export class Patroller {
       flags[anim.id] = s.entry;
       if ( s.playing ) restart.push(anim.id);
     }
-    if ( Object.keys(flags).length ) await scene.update({flags: {[MODULE_ID]: {[FLAG_PATROLS]: flags}}});
-    if ( restart.length && (scene === canvas.scene) ) await this.start(restart);
+    if ( Object.keys(flags).length ) await scene.update({flags: {[MODULE_ID]: {[FLAG_PATROLS]: flags}}}, FLAGS_ONLY);
+    if ( restart.length ) await this.start(restart, {scene});
   }
 
   /** Change how a patrol reacts to intruders. */
@@ -373,6 +443,6 @@ export class Patroller {
     const scene = canvas.scene;
     const cur = (scene.getFlag(MODULE_ID, FLAG_PATROLS) ?? {})[animId];
     if ( !cur ) return;
-    await scene.update({flags: {[MODULE_ID]: {[FLAG_PATROLS]: {[animId]: normalizePatrol({...cur, ...changes})}}}});
+    await scene.update({flags: {[MODULE_ID]: {[FLAG_PATROLS]: {[animId]: normalizePatrol({...cur, ...changes})}}}}, FLAGS_ONLY);
   }
 }

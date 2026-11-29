@@ -4,7 +4,7 @@
 
 Part of **Kostis's Flying Paths**. Requires the *Kostis's Flying Paths* hub and *Kostis's Actual Animator*.
 
-Open the **Patrol planner** from the *Kostis's Flying Paths* scene controls, the hub launcher, or a keybinding.
+Open the **Patrol planner** from the *Kostis's Flying Paths* scene controls, the hub launcher, or a keybinding. The planner is for the GM.
 
 ## Installation
 
@@ -27,9 +27,11 @@ The planner shows what it found on the map (floor, rooms and doorways, proposed 
 
 **Fix mistakes** with the *Paint floor* and *Paint wall* brushes (click or drag on the map), then scan again. Hints are saved with the scene. To take hints away, right-click with either brush, use the *Erase hints* tool, or press **Ctrl+Z** to undo the last stroke. Sliders tune detail, colour tolerance, how dark counts as wall, and how strong a line must be to count as one.
 
-While a brush is in use, a guide at the bottom of the screen says what each click, drag and right-click does, and has buttons for everything: *Scan again*, *Undo*, *Clear hints* and *Planner*, plus checkboxes for what the map shows. The stroke shows as you drag it, the map overlay (floor, new walls, routes, hints) stays on while you paint, even with the planner closed, and quick clicks in a row are one undo step.
+While a brush is in use, the planner closes so the whole map is free (the guide's *Planner* button opens it again, as you left it), and a guide at the bottom of the screen says what each click, drag and right-click does, and has buttons for everything: *Scan again*, *Undo*, *Clear hints* and *Planner*, plus checkboxes for what the map shows. The stroke shows as you drag it, the map overlay (floor, new walls, routes, hints) stays on while you paint, even with the planner closed, and quick clicks in a row are one undo step.
 
-The options a level was scanned with are kept with the scene. After a reload, on another level or when another GM scanned the map, the map is scanned again the same way when it is needed: once the scene is open and the browser has a moment (scenes with running patrols), when a door closes, or when a patrol needs a route.
+The options a level was scanned with are kept with the scene. After a reload, on another level or when another GM scanned the map, the map is scanned again the same way when it is needed: once the scene is open and the browser has a moment (scenes with running patrols), when a door closes, or when a patrol needs a route. These scans don't move the planner's sliders, and another GM's scan doesn't reset sliders you are changing.
+
+**Maps hosted on another website** (a CDN, S3, The Forge's assets): the scan reads the map's pixels, which that website must allow (CORS). If Foundry loaded the image without asking, the scan loads it again asking for permission. If the website still refuses, you get a message: allow your Foundry's address in that storage's CORS settings, or upload the map to your Foundry data folder.
 
 ## 2. Walls
 
@@ -50,23 +52,27 @@ Pick who patrols (hostile, neutral and/or friendly NPCs; player characters never
 
 - Routes go **around walls**: A* over a fine navigation grid that prefers the middle of corridors, then straightened with line of sight and curved by the animator. Curved corners are checked against walls and sharpened where a curve would clip one.
 - Every routine starts and ends where the NPC stands, so it never cuts across the map to reach its route.
-- NPCs standing together form a **squad** that walks the same route in file.
-- **Speed** comes from each creature's walking (or flying) speed: 30 ft ≈ 1 square per second. A squad keeps to its slowest member.
+- NPCs standing together form a **squad** that walks the same route in file (*Group NPCs closer than* sets how close).
+- **Speed** comes from each creature's walking speed (dnd5e, pf2e, and the usual places other systems keep it): it walks its speed in a 6-second round, measured on the scene's grid, so 30 ft on 5 ft squares is 1 square per second (1.5 m squares and other units are converted). A squad keeps to its slowest member.
 - Patrols are ordinary animator animations, named "Patrol: …", so you can open them in the animator and fine-tune them by hand.
 - **Doors**: when a door closes on a route (or any wall appears across it), the patrol is routed around it. Rooms it can no longer reach are left out until the door opens again, and then the old route comes back.
 
-**Start all** walks any NPC that has wandered off its route back to it (around walls, scanning the map first if needed) before it carries on. **Stop all** freezes everyone where they stand, and stopped patrols stay stopped: their NPCs don't react to intruders or set off again until you start them. **Remove all** deletes the patrols.
+**Start all** walks any NPC that has wandered off its route back to it (around walls, scanning the map first if needed) before it carries on. **Stop all** freezes everyone where they stand, and stopped patrols stay stopped: their NPCs don't react to intruders or set off again until you start them. **Remove all** deletes the patrols. Click an NPC's picture, or the crosshair button next to it, to see it on the map.
+
+With several GMs, the active GM's client looks after patrol NPCs: another GM's Start, Stop and Remove are carried out there (through the hub). When the active GM leaves, the next one takes over.
 
 ## 4. Behaviour
 
 Patrolling NPCs keep watch: a cone of vision in the direction they face, out to their sight range, with a real line of sight through your walls. When a player character steps into view, the NPC reacts according to its patrol:
 
-- **Stop and stare**: stops, turns to face the intruder, and stays alert.
+- **Stop and stare**: stops, turns to face the intruder, and stays alert (it turns again at most once a second, when they have moved).
 - **Chase**: runs after the intruder along a walkable route and stops a square short, re-routing as they move.
 - **Raise the alarm**: stops and stares, and patrols nearby come to investigate the spot.
 - **Ignore**: carries on.
 
-The GM sees a floating "!" above the NPC and gets a whisper ("Goblin spotted Valeros!"). Optionally the game pauses: the NPC turns to look, and a chase starts when you resume the game. Once the intruder has been out of sight for a while (12 s by default), the NPC walks back to its route (around walls) and carries on. If it can't find a way back (say a door was shut behind it), it stays put and you get a warning; it tries again every few seconds. NPCs only see intruders on their own level.
+The GM sees a floating "!" above the NPC and gets a whisper ("Goblin spotted Valeros!"). Optionally the game pauses: the NPC turns to look, and a chase starts when you resume the game. Once the intruder has been out of sight for a while (12 s by default), the NPC walks back to its route (around walls) and carries on. If it can't find a way back (say a door was shut behind it), it stays put and you get a warning; it tries again every few seconds. NPCs only see intruders on their own level, through that level's walls, at their elevations.
+
+**Only the scene the active GM is viewing is watched.** Its map is the one drawn, so it is the one scanned: patrols on other scenes keep walking their routes, but nobody there notices anyone, chases or re-routes around a closed door until the active GM views that scene.
 
 While the game is paused, patrolling NPCs stop where they are and nobody reacts; when it resumes they carry on (the time an NPC stays alert doesn't run meanwhile). NPCs you had paused yourself in the animator stay paused.
 

@@ -51,7 +51,7 @@
     </div>
 
     <h4 class="kfp-subhead">Fix mistakes</h4>
-    <p class="kfp-hint">Paint over spots the scan got wrong, then scan again. Right-click with a brush (or use Erase) to remove hints; Ctrl+Z undoes. Hints are saved with the scene.</p>
+    <p class="kfp-hint">Paint over spots the scan got wrong, then scan again. Right-click with a brush (or use Erase) to remove hints; Ctrl+Z undoes. Hints are saved with the scene. The planner closes while you paint: the brush's Planner button opens it again.</p>
     <div class="kap-row">
       <button type="button" class="kfp-btn" data-action="paintFloor"><i class="fa-solid fa-paintbrush" inert></i> Paint floor</button>
       <button type="button" class="kfp-btn" data-action="paintWall"><i class="fa-solid fa-paint-roller" inert></i> Paint wall</button>
@@ -90,12 +90,13 @@
     <div class="kap-npcs">
       {{#each npcs}}
       <div class="kap-npc" data-token="{{id}}">
-        <img src="{{img}}" alt="" data-action="panTo">
+        <img src="{{img}}" alt="{{name}}" data-action="panTo" data-tooltip="Show {{name}} on the map (and select it)">
         <div class="kap-npc-name">
           <strong>{{name}}</strong>
           <span class="kfp-muted"><span class="kap-disp-{{disposition}}">{{disposition}}</span>{{#if patrol}} · {{patrol}}{{/if}}{{#if playing}} · <i class="fa-solid fa-play" inert data-tooltip="Patrolling"></i>{{/if}}</span>
         </div>
-        <select name="choice.{{id}}">{{#each choices}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+        <button type="button" class="kfp-icon-btn" data-action="panTo" data-tooltip="Show on the map (and select it)" aria-label="Show {{name}} on the map"><i class="fa-solid fa-location-crosshairs" inert></i></button>
+        <select name="choice.{{id}}" aria-label="Routine for {{name}}">{{#each choices}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
       </div>
       {{else}}
       <p class="kfp-hint">No NPCs of these kinds on this scene.</p>
@@ -109,7 +110,7 @@
     <div class="kfp-field"><label>Speed ×</label>
       <div class="kfp-range"><input type="range" name="default.speed" min="0.25" max="3" step="0.05" value="{{defaults.speed}}"><output>{{defaults.speed}}</output></div>
     </div>
-    <div class="kfp-field"><label>Squads within (sq)</label>
+    <div class="kfp-field"><label>Group NPCs closer than (squares)</label>
       <div class="kfp-range"><input type="range" name="default.squad" min="0" max="5" step="0.1" value="{{defaults.squad}}"><output>{{defaults.squad}}</output></div>
     </div>
     <h4 class="kfp-subhead">When they spot someone</h4>
@@ -138,7 +139,7 @@
         <div class="kap-patrol-name"><strong>{{name}}</strong><span class="kfp-muted">{{label}} · {{count}} token{{#unless (eq count 1)}}s{{/unless}}</span></div>
         <select name="patrol.{{animId}}.response" data-tooltip="When they spot someone">{{#each responses}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
         <input type="number" name="patrol.{{animId}}.range" value="{{range}}" min="1" max="60" step="1" data-tooltip="Sight range (squares)">
-        <button type="button" class="kfp-icon-btn kfp-danger" data-action="removePatrol" data-tooltip="Remove"><i class="fa-solid fa-trash" inert></i></button>
+        <button type="button" class="kfp-icon-btn kfp-danger" data-action="removePatrol" data-tooltip="Remove this patrol" aria-label="Remove {{name}}"><i class="fa-solid fa-trash" inert></i></button>
       </div>
       {{/each}}
     </div>
@@ -152,6 +153,7 @@
       <i class="fa-solid fa-eye" inert></i>
       <p>Patrolling NPCs look where they face: a cone of vision with a real line of sight through your walls. Player characters inside it are spotted.</p>
     </div>
+    <p class="kfp-hint"><i class="fa-solid fa-circle-info" inert></i> Only the scene the active GM is viewing is watched. Patrols on other scenes keep walking, but don't notice anyone.</p>
     <div class="kfp-field"><label>Keep watch</label><label class="kap-check"><input type="checkbox" name="setting.watch" {{#if settings.watch}}checked{{/if}}> patrols notice player characters</label></div>
     <div class="kfp-field"><label>Stay alert for (s)</label><input type="number" name="setting.alertSeconds" min="2" max="120" step="1" value="{{settings.alertSeconds}}"></div>
     <div class="kfp-field"><label>Chase speed ×</label><input type="number" name="setting.chaseSpeed" min="1" max="5" step="0.1" value="{{settings.chaseSpeed}}"></div>

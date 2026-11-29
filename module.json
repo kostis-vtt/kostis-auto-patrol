@@ -17,8 +17,9 @@
   "changelog": "https://github.com/kostis-vtt/kostis-auto-patrol/blob/main/CHANGELOG.md",
   "license": "MIT",
   "compatibility": {
-    "minimum": "14",
-    "verified": "14"
+    "minimum": "14.369",
+    "verified": "14.369",
+    "maximum": "14"
   },
   "esmodules": [
     "scripts/main.js"

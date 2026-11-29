@@ -4,11 +4,15 @@
 // back to its route (around walls) and carries on. Patrols hold still while there is combat on the scene, and while
 // the game is paused (they carry on when it resumes).
 //
+// Only the scene the active GM is viewing is watched (its map is the one drawn, and its scans are the ones made):
+// patrols on other scenes keep walking their routes, but nobody there notices anyone.
+//
 // Walks (a chase, a look at an alarm, the way back) are temporary animator animations, two per NPC at most: the
 // one it is walking stays as it is while the other is rewritten for the next stretch (a chase re-routes every
 // second or so), so the NPC never jumps.
 
-import {ANIMATOR_ID, DEL, FLAG_HELD, FLAG_PAUSED, FLAG_TEMP, MODULE_ID, NO_HISTORY} from "./const.js";
+import {ANIMATOR_ID, DEL, FLAGS_ONLY, FLAG_HELD, FLAG_PAUSED, FLAG_TEMP, HUB_ID, MODULE_ID, NO_HISTORY, RELAY_PATROLS,
+  REPLACE} from "./const.js";
 import {Patroller} from "./patroller.js";
 import {Scanner} from "./scanner.js";
 
@@ -52,6 +56,20 @@ export function canSee(w, t, {range, cone, blocked}) {
   return !blocked(w, t);
 }
 
+/** The NPCs held for a pause on a scene (the flag is {[tokenId]: true}; an array in earlier builds). */
+export function heldOf(scene) {
+  const held = scene?.getFlag?.(MODULE_ID, FLAG_HELD);
+  if ( Array.isArray(held) ) return new Set(held);
+  if ( held && (typeof held === "object") ) return new Set(Object.keys(held).filter(k => held[k]));
+  return new Set();
+}
+
+/** The smallest turn between two rotations (degrees). */
+const turnBetween = (a, b) => Math.abs(((((a - b) % 360) + 540) % 360) - 180);
+
+/** Chases look for a way no further than this many navigation cells (a lost intruder isn't searched for forever). */
+const CHASE_SEARCH = 25000;
+
 /** Is a combat running on this scene? */
 export function combatOn(scene) {
   return !!game.combats?.some(c => c.started && (c.scene ? (c.scene.id === scene.id)
@@ -70,6 +88,12 @@ export class Behaviour {
 
   /** Tokens being handled right now (a tick, a walk home): never two things at once for one NPC. */
   static #busy = new Set();
+
+  /** NPCs to walk back to their routes once they are free (asked while they were busy): tokenId → sceneId. */
+  static #homeQueue = new Map();
+
+  /** When each NPC last turned to look at someone (turning is a token update: not many a second). */
+  static #faced = new Map();
 
   /** Pausing for or resuming after combat. */
   static #combatBusy = false;
@@ -97,6 +121,22 @@ export class Behaviour {
   static reset() {
     this.state.clear();
     this.#lostTold.clear();
+    this.#homeQueue.clear();
+    this.#faced.clear();
+  }
+
+  /**
+   * The scans walks are being routed on right now (NPCs chasing, looking or walking back), as Scanner keys: they are
+   * never let go to make room for another level's scan.
+   */
+  static scansInUse() {
+    const out = [];
+    for ( const [id, st] of this.state ) {
+      if ( !st || (st.mode === "patrol") ) continue;
+      const doc = game.scenes?.get?.(st.sceneId)?.tokens?.get(id);
+      if ( doc ) out.push(Scanner.keyOf(st.sceneId, levelOf(doc)));
+    }
+    return out;
   }
 
   /** The canvas was drawn: a new scene starts afresh, another level of the same scene keeps every walk going. */
@@ -106,25 +146,36 @@ export class Behaviour {
     this.reset();
   }
 
-  static #blocked(a, b) {
+  /**
+   * Does a wall block the line of sight between two points (with their elevations)? Tested with the walls of the
+   * watcher's own level: v14's test uses the viewed level's walls unless it is given one.
+   * @param {{x:number, y:number, elevation:number}} a
+   * @param {{x:number, y:number, elevation:number}} b
+   * @param {Level|null} level
+   */
+  static #blocked(a, b, level) {
     const backend = CONFIG.Canvas.polygonBackends?.sight;
     if ( !backend?.testCollision ) return false;
-    return backend.testCollision(a, b, {type: "sight", mode: "any"});
+    const config = {type: "sight", mode: "any"};
+    if ( level ) config.level = level;
+    return backend.testCollision({x: a.x, y: a.y, elevation: a.elevation}, {x: b.x, y: b.y, elevation: b.elevation}, config);
   }
 
   /** The nearest player character this NPC can see (on its own level), or null. */
   static spot(doc, patrol, intruders) {
     const grid = doc.parent.dimensions.size;
     const c = doc.object?.center ?? centerOf(doc);
-    const w = {x: c.x, y: c.y, dir: lookDirection(doc)};
+    const w = {x: c.x, y: c.y, dir: lookDirection(doc), elevation: Number(doc.elevation) || 0};
     const level = levelOf(doc);
+    const levelDoc = level ? (doc.parent.levels?.get?.(level) ?? null) : null;
     let best = null;
     let bd = Infinity;
     for ( const t of intruders ) {
       const tl = levelOf(t);
       if ( level && tl && (tl !== level) ) continue;
-      const tc = t.object?.center ?? centerOf(t);
-      if ( !canSee(w, tc, {range: patrol.range * grid, cone: patrol.cone, blocked: (a, b) => this.#blocked(a, b)}) ) continue;
+      const center = t.object?.center ?? centerOf(t);
+      const tc = {x: center.x, y: center.y, elevation: Number(t.elevation) || 0};
+      if ( !canSee(w, tc, {range: patrol.range * grid, cone: patrol.cone, blocked: (a, b) => this.#blocked(a, b, levelDoc)}) ) continue;
       const d = Math.hypot(tc.x - c.x, tc.y - c.y);
       if ( d < bd ) {
         bd = d;
@@ -167,6 +218,12 @@ export class Behaviour {
         if ( this.#busy.has(id) ) continue;
         const doc = scene.tokens.get(id);
         if ( !doc || !this.#handles(doc) ) continue;
+        // Asked to walk back while it was busy: now it does
+        if ( this.#homeQueue.get(id) === scene.id ) {
+          this.#homeQueue.delete(id);
+          await this.sendHome(doc, p);
+          continue;
+        }
         const st = this.state.get(id) ?? {mode: "patrol"};
         // Not watching: only NPCs on their way somewhere need looking after
         if ( !looks && (st.mode === "patrol") ) continue;
@@ -203,7 +260,7 @@ export class Behaviour {
           if ( (st.mode === "chase") && (t - (st.routed ?? 0) > 1500) ) {
             const moved = !st.chasedTo || (Math.hypot(seen.at.x - st.chasedTo.x, seen.at.y - st.chasedTo.y) > doc.parent.dimensions.size * 1.5);
             if ( moved ) await this.#chase(doc, p, seen.at, st);
-          } else if ( st.mode === "alert" ) await this.#face(doc, seen.at);
+          } else if ( st.mode === "alert" ) await this.#face(doc, seen.at, {throttle: true});
         } else if ( t - (st.lastSeen ?? st.since) > setting("alertSeconds") * 1000 ) {
           await this.#returnToRoute(doc, p, st);
         }
@@ -316,7 +373,8 @@ export class Behaviour {
     if ( !scan || (this.state.get(doc.id) !== st) ) return false;
     const nav = scan.nav;
     const from = doc.object?.center ?? centerOf(doc);
-    const pts = nav.route(from, to);
+    // (A chase searches a limited area: an intruder far away is given up on rather than searched for at length)
+    const pts = nav.route(from, to, st.mode === "chase" ? {maxNodes: CHASE_SEARCH} : {});
     if ( !pts?.length ) return false;
     // Routes run between cell centres: start where the NPC stands and end on the target where the line is clear
     nav.joinEnds(pts, from, to);
@@ -389,7 +447,7 @@ export class Behaviour {
       return null;
     }
     // (An animator older than 1.6 writes the animation on its own)
-    if ( (this.state.get(doc.id) === st) && !scene.getFlag(MODULE_ID, FLAG_TEMP)?.[anim.id] ) await scene.update({flags});
+    if ( (this.state.get(doc.id) === st) && !scene.getFlag(MODULE_ID, FLAG_TEMP)?.[anim.id] ) await scene.update({flags}, FLAGS_ONLY);
     return anim;
   }
 
@@ -437,10 +495,16 @@ export class Behaviour {
 
   /**
    * Walk an NPC back to the start of its route (around walls), then let it carry on patrolling.
-   * Used when patrols start while NPCs are elsewhere, and after combat.
+   * Used when patrols start while NPCs are elsewhere, and after combat. An NPC busy right now (being looked after
+   * this moment) walks back as soon as it is free.
+   * @returns {Promise<boolean>}  Whether it set off now (false: it will, once free)
    */
   static async sendHome(doc, p) {
-    if ( this.#busy.has(doc.id) ) return;
+    if ( this.#busy.has(doc.id) ) {
+      this.#homeQueue.set(doc.id, doc.parent.id);
+      return false;
+    }
+    this.#homeQueue.delete(doc.id);
     this.#busy.add(doc.id);
     try {
       await this.#cleanupTemp(this.state.get(doc.id));
@@ -450,6 +514,7 @@ export class Behaviour {
     } finally {
       this.#busy.delete(doc.id);
     }
+    return true;
   }
 
   /** Back on the route: carry on patrolling. */
@@ -461,13 +526,22 @@ export class Behaviour {
     if ( game.paused ) await this.hold(doc.parent, [doc.id]);
   }
 
-  /** Forget NPCs (their patrol was stopped or removed): any walk they were on is deleted. */
+  /**
+   * Forget NPCs (their patrol was stopped or removed): any walk they were on is deleted. The active GM looks after
+   * patrol NPCs, so another GM asks it to forget them too.
+   */
   static async forget(tokenIds) {
     for ( const id of tokenIds ) {
       const st = this.state.get(id);
       this.state.delete(id);
       this.#lostTold.delete(id);
+      this.#homeQueue.delete(id);
+      this.#faced.delete(id);
       await this.#cleanupTemp(st);
+    }
+    const relay = game.users.activeGM?.isSelf ? null : game.modules.get(HUB_ID)?.api?.relay;
+    if ( tokenIds.length && game.users.activeGM && (typeof relay?.call === "function") ) {
+      await relay.call(RELAY_PATROLS, {action: "forget", tokenIds: [...tokenIds]});
     }
   }
 
@@ -486,7 +560,7 @@ export class Behaviour {
     const api = kaa();
     const flags = {[MODULE_ID]: {[FLAG_TEMP]: {[id]: DEL()}}};
     if ( api?.getAnimation(id, scene) ) await api.deleteAnimation(id, {scene, sceneFlags: flags});
-    if ( scene?.getFlag(MODULE_ID, FLAG_TEMP)?.[id] ) await scene.update({flags});
+    if ( scene?.getFlag(MODULE_ID, FLAG_TEMP)?.[id] ) await scene.update({flags}, FLAGS_ONLY);
   }
 
   /**
@@ -505,7 +579,7 @@ export class Behaviour {
     const tokens = [...new Set(stale.map(([, tokenId]) => tokenId))].filter(id => scene.tokens.has(id));
     if ( api && tokens.length ) await api.stop(tokens, {mode: "here"});
     for ( const [animId] of stale ) if ( api?.getAnimation(animId, scene) ) await api.deleteAnimation(animId, {scene});
-    await scene.update({flags: {[MODULE_ID]: {[FLAG_TEMP]: Object.fromEntries(stale.map(([id]) => [id, DEL()]))}}});
+    await scene.update({flags: {[MODULE_ID]: {[FLAG_TEMP]: Object.fromEntries(stale.map(([id]) => [id, DEL()]))}}}, FLAGS_ONLY);
     if ( scene !== canvas.scene ) return;
     for ( const id of tokens ) {
       const p = Patroller.of(id, scene);
@@ -514,12 +588,20 @@ export class Behaviour {
     }
   }
 
-  /** Turn to face a point (outside Ctrl+Z: the GM didn't do it). */
-  static async #face(doc, at) {
+  /**
+   * Turn to face a point (outside Ctrl+Z: the GM didn't do it). Each turn is a token update every client gets, so
+   * while it keeps watching someone (`throttle`) it turns at most once a second, and only for a turn of 15° or more.
+   */
+  static async #face(doc, at, {throttle=false}={}) {
     const c = doc.object?.center ?? centerOf(doc);
     const deg = Math.toDegrees(Math.atan2(at.y - c.y, at.x - c.x)) - 90;
     const rotation = ((deg % 360) + 360) % 360;
-    if ( Math.abs(rotation - doc.rotation) > 2 ) await doc.update({rotation}, {animate: true, [NO_HISTORY]: true});
+    const turn = turnBetween(rotation, doc.rotation ?? 0);
+    if ( turn <= 2 ) return;
+    const last = this.#faced.get(doc.id) ?? 0;
+    if ( throttle && ((turn < 15) || (now() - last < 1000)) ) return;
+    this.#faced.set(doc.id, now());
+    await doc.update({rotation}, {animate: true, [NO_HISTORY]: true});
   }
 
   /** A floating "!" above the NPC (GM only). */
@@ -536,54 +618,88 @@ export class Behaviour {
   /*  Pause                                       */
   /* -------------------------------------------- */
 
+  /** Pausing, holding and letting go run one after another: a quick pause and resume can't cross each other. */
+  static #pauseQueue = Promise.resolve();
+
+  static #queued(fn) {
+    const run = this.#pauseQueue.then(fn);
+    this.#pauseQueue = run.catch(err => console.error(`${MODULE_ID} | pause`, err));
+    return run;
+  }
+
   /**
    * The game was paused or resumed (active GM). Paused: every patrol NPC that is walking stops where it is (its
    * animator playback pauses). Resumed: those NPCs, and only those, carry on; alert NPCs had no time running out.
    * @param {boolean} paused
    */
-  static async onPause(paused) {
-    if ( !game.users.activeGM?.isSelf ) return;
-    if ( paused ) {
-      this.#pausedAt ??= now();
-      for ( const scene of game.scenes ) {
-        const ids = Patroller.list(scene).flatMap(p => p.tokens).filter(id => {
-          const pb = scene.tokens.get(id)?.getFlag(ANIMATOR_ID, "playback");
-          return pb && !pb.paused;
-        });
-        if ( ids.length ) await this.hold(scene, ids);
+  static onPause(paused) {
+    if ( !game.users.activeGM?.isSelf ) return Promise.resolve();
+    return this.#queued(async () => {
+      if ( paused ) {
+        this.#pausedAt ??= now();
+        for ( const scene of game.scenes ) {
+          const ids = Patroller.list(scene).flatMap(p => p.tokens).filter(id => {
+            const pb = scene.tokens.get(id)?.getFlag(ANIMATOR_ID, "playback");
+            return pb && !pb.paused;
+          });
+          if ( ids.length ) await this.#hold(scene, ids);
+        }
+        return;
       }
-      return;
-    }
-    if ( this.#pausedAt !== null ) {
-      const d = now() - this.#pausedAt;
-      for ( const st of this.state.values() ) {
-        for ( const k of ["since", "lastSeen", "routed"] ) if ( st[k] ) st[k] += d;
+      if ( this.#pausedAt !== null ) {
+        const d = now() - this.#pausedAt;
+        for ( const st of this.state.values() ) {
+          for ( const k of ["since", "lastSeen", "routed"] ) if ( st[k] ) st[k] += d;
+        }
       }
-    }
-    this.#pausedAt = null;
-    for ( const scene of game.scenes ) await this.release(scene);
+      this.#pausedAt = null;
+      for ( const scene of game.scenes ) await this.#release(scene);
+    });
   }
 
   /**
    * Hold patrol NPCs while the game is paused (their playback pauses), remembered on the scene so they carry on
-   * when it resumes, even after a reload.
+   * when it resumes, even after a reload. Resumed in the meantime: they carry on straight away.
    * @param {Scene} scene
    * @param {string[]} ids    Token ids
    */
-  static async hold(scene, ids) {
+  static hold(scene, ids) {
+    return this.#queued(async () => {
+      await this.#hold(scene, ids);
+      if ( !game.paused ) await this.#release(scene);
+    });
+  }
+
+  static async #hold(scene, ids) {
     const api = kaa();
     if ( !api || !ids?.length ) return;
     await api.pause(ids, {scene});
-    const held = scene.getFlag(MODULE_ID, FLAG_HELD) ?? [];
-    const fresh = ids.filter(id => !held.includes(id));
-    if ( fresh.length ) await scene.update({flags: {[MODULE_ID]: {[FLAG_HELD]: [...held, ...fresh]}}});
+    const held = heldOf(scene);
+    const fresh = ids.filter(id => !held.has(id));
+    if ( !fresh.length ) return;
+    // Each id is a key of its own: holds made at the same moment (another client, another scene) add up
+    const legacy = Array.isArray(scene.getFlag(MODULE_ID, FLAG_HELD));
+    const flag = legacy ? REPLACE(Object.fromEntries([...held, ...fresh].map(id => [id, true])))
+      : Object.fromEntries(fresh.map(id => [id, true]));
+    await scene.update({flags: {[MODULE_ID]: {[FLAG_HELD]: flag}}}, FLAGS_ONLY);
   }
 
   /** Let the NPCs held for a pause carry on (the ones still paused where they were left). */
-  static async release(scene) {
-    const held = scene?.getFlag(MODULE_ID, FLAG_HELD);
-    if ( !Array.isArray(held) ) return;
-    await scene.update({flags: {[MODULE_ID]: {[FLAG_HELD]: DEL()}}});
+  static release(scene) {
+    return this.#queued(() => this.#release(scene));
+  }
+
+  /** Let the NPCs held for a pause carry on, on every scene. */
+  static releaseAll() {
+    return this.#queued(async () => {
+      for ( const scene of game.scenes ) await this.#release(scene);
+    });
+  }
+
+  static async #release(scene) {
+    if ( !scene?.getFlag?.(MODULE_ID, FLAG_HELD) ) return;
+    const held = [...heldOf(scene)];
+    await scene.update({flags: {[MODULE_ID]: {[FLAG_HELD]: DEL()}}}, FLAGS_ONLY);
     const ids = held.filter(id => scene.tokens.get(id)?.getFlag(ANIMATOR_ID, "playback")?.paused);
     if ( ids.length ) await kaa()?.resume(ids, {scene});
   }
@@ -621,17 +737,20 @@ export class Behaviour {
     const api = kaa();
     // The patrols that were on (and NPCs on their way back to one) carry on after the fight
     const running = Patroller.list(scene).filter(p => p.exists && Patroller.isActive(p, scene)).map(p => p.animId);
-    await scene.update({flags: {[MODULE_ID]: {[FLAG_PAUSED]: running}}});
+    await scene.update({flags: {[MODULE_ID]: {[FLAG_PAUSED]: running}}}, FLAGS_ONLY);
     const tokens = Patroller.list(scene).flatMap(p => p.tokens).filter(id => scene.tokens.has(id));
     await this.forget([...this.state.keys()]);
     if ( api && tokens.length ) await api.stop(tokens, {mode: "here"});
   }
 
   static async #resumeAfterCombat(scene, paused) {
-    await scene.update({flags: {[MODULE_ID]: {[FLAG_PAUSED]: DEL()}}});
+    await scene.update({flags: {[MODULE_ID]: {[FLAG_PAUSED]: DEL()}}}, FLAGS_ONLY);
     if ( scene !== canvas.scene ) return;
     const ids = (Array.isArray(paused) ? paused : []).filter(id => id && Patroller.list(scene).some(p => (p.animId === id) && p.exists && (p.active !== false)));
     // Everyone walks back to their route (around walls) before carrying on
     if ( ids.length ) await Patroller.start(ids, {walkHome: true});
   }
 }
+
+// The scans NPCs are walking on are kept in memory (not let go for another level's)
+Scanner.inUse = () => Behaviour.scansInUse();
