@@ -390,7 +390,7 @@ ok(groups.length === 3 && groups.some(g => g.length === 2), "the two orcs standi
     ready: true, user: gmUser, paused: false,
     users,
     world: {id: "w"}, scenes: Object.assign([scene], {get: id => (id === scene.id ? scene : undefined)}),
-    settings: {register: () => {}, get: (m, k) => settings.get(`${m}.${k}`), set: async (m, k, v) => settings.set(`${m}.${k}`, v)},
+    settings: {register: () => {}, registerMenu: () => {}, get: (m, k) => settings.get(`${m}.${k}`), set: async (m, k, v) => settings.set(`${m}.${k}`, v)},
     keybindings: {register: () => {}},
     modules: {get: id => ({[KAA]: {active: true, api: kaaApi}, [MOD]: {active: true}, "kostis-flying-paths": {active: true}})[id] ?? null},
     i18n: {localize: k => k, format: (k, d) => `${k} ${JSON.stringify(d)}`},
