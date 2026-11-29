@@ -33,6 +33,9 @@ jobs:
           for m in kostis-flying-paths kostis-actual-animator kostis-particle-effects kostis-auto-patrol; do
             if [ "$m" != "$SELF" ]; then git clone --depth 1 "https://github.com/$OWNER/$m.git" "../$m"; fi
           done
+          # (The tests use Foundry's own Handlebars: the same version, without a Foundry install)
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/foundry-app" handlebars@4.7.9
+          export FOUNDRY_APP="$RUNNER_TEMP/foundry-app"
           for t in tests/*.test.mjs; do
             echo "== $t"
             node "$t"
