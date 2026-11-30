@@ -6,6 +6,8 @@ Part of **Kostis's Flying Paths**. Requires the *Kostis's Flying Paths* hub and 
 
 Open the **Patrol planner** from the *Kostis's Flying Paths* scene controls, the hub launcher, or a keybinding. The planner is for the GM.
 
+**In-game guide:** the planner's *Guide* button (and the ? in a hint brush's guide) opens this module's chapter of the family's searchable guide, at the section you need: first steps, every tab and setting, behaviour, doors, scenes and levels, troubleshooting and the macro API. It needs *Kostis's Flying Paths* 1.4.1 or later.
+
 ## Installation
 
 In Foundry, go to *Add-on Modules → Install Module*, paste this manifest URL and press *Install*:
@@ -120,6 +122,8 @@ expected in folders next to this one.
 Every text the module shows (the planner, notifications, chat messages, the brushes' guides) comes from
 `lang/en.json`: a translation is a copy of it, listed under `languages` in `module.json`. The tests check that every
 key used is there and that the planner's template has no text of its own.
+The in-game guide's pages are plain HTML in `manual/en/`: a translation adds `manual/<lang>/` with the same file
+names (pages it lacks are shown in English).
 
 To release a version: set it in `module.json`, add a `## <version>` section to `CHANGELOG.md`, commit, and push a tag
 `v<version>`. GitHub Actions builds `module.zip` and publishes the release. The manifest URL of the latest version is

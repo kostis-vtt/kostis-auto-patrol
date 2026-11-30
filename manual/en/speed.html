@@ -1,0 +1,25 @@
+<p>Each NPC patrols at its own walking speed, read from its character sheet when its patrol is generated.</p>
+<h3>The rule</h3>
+<p>A creature walks its speed in a round of 6 seconds, measured on the scene's grid. 30 ft on 5 ft squares is 6 squares a round: <strong>1 square a second</strong>. 40 ft is 1.33 squares a second; 25 ft is 0.83.</p>
+<ul>
+  <li>The scene's grid counts: its distance per square and its units. A speed in feet on a scene in metres (1.5 m squares) is converted, and so are yards, kilometres and miles.</li>
+  <li>An NPC with no speed on its sheet walks 1 square a second.</li>
+  <li>To keep patrols sensible, the pace stays between 0.5 and 2.2 squares a second, before the planner's <strong>Speed ×</strong> multiplier.</li>
+  <li>A squad keeps to the pace of its slowest member.</li>
+</ul>
+<h3>Where the speed is read from</h3>
+<table>
+  <tr><th>System</th><th>Speed used</th></tr>
+  <tr><td>D&amp;D 5e (dnd5e)</td><td>Walking speed (else flying, swimming or climbing), in the sheet's movement units (feet when none are set).</td></tr>
+  <tr><td>Pathfinder 2e (pf2e)</td><td>Land speed, in feet.</td></tr>
+  <tr><td>Other systems</td><td>The usual places systems keep it: a walk, land or base movement, or a speed field, in its units when the sheet gives them.</td></tr>
+</table>
+<p>If a system keeps speed somewhere else, the NPC walks 1 square a second; adjust with <strong>Speed ×</strong> before generating, or the patrol's speed in the animator afterwards.</p>
+<h3>Faster than walking</h3>
+<table>
+  <tr><th>When</th><th>Pace</th></tr>
+  <tr><td>Chasing an intruder</td><td>The patrol's pace × <strong>Chase speed</strong> (a setting, at first 1.8).</td></tr>
+  <tr><td>Coming to look after an alarm</td><td>1.5 × the patrol's pace.</td></tr>
+  <tr><td>Walking back to the route</td><td>The patrol's pace.</td></tr>
+</table>
+<p class="tip">Speed is read once, when the patrol is generated. After changing a creature's speed, generate its patrol again.</p>

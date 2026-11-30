@@ -9,6 +9,7 @@ import {STRATEGIES} from "./patrols.js";
 import {Overlay} from "./overlay.js";
 import {Hints} from "./hints.js";
 import {createWalls, generatedWalls, removeGeneratedWalls} from "./walls.js";
+import {TAB_SECTIONS, hasManual, openManual} from "./manual.js";
 
 const {ApplicationV2, HandlebarsApplicationMixin, DialogV2} = foundry.applications.api;
 const hub = () => game.modules.get(HUB_ID)?.api;
@@ -39,6 +40,7 @@ export class PatrolPlanner extends HandlebarsApplicationMixin(ApplicationV2) {
       paintWall: PatrolPlanner.#onPaintWall,
       eraseHints: PatrolPlanner.#onEraseHints,
       undo: PatrolPlanner.#onUndo,
+      manual: PatrolPlanner.#onManual,
       clearHints: PatrolPlanner.#onClearHints,
       createWalls: PatrolPlanner.#onCreateWalls,
       removeWalls: PatrolPlanner.#onRemoveWalls,
@@ -154,6 +156,8 @@ export class PatrolPlanner extends HandlebarsApplicationMixin(ApplicationV2) {
       ],
       busy: this.#busy,
       undo: hub()?.history.peek()?.label ?? null,
+      // The Guide button opens the guide at this tab's section (a hub older than the guide has none)
+      manual: hasManual(),
       scene: !!scene,
       animator: !!game.modules.get(ANIMATOR_ID)?.active,
       overlay: Overlay.show
@@ -362,6 +366,11 @@ export class PatrolPlanner extends HandlebarsApplicationMixin(ApplicationV2) {
     await hub()?.history.undo();
     Scanner.current && Overlay.draw();
     this.render();
+  }
+
+  /** The guide, at the section that explains the tab in front. */
+  static #onManual() {
+    openManual(TAB_SECTIONS[this.#tab] ?? "planner");
   }
 
   static async #onClearHints() {

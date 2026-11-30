@@ -1815,6 +1815,116 @@ ok(groups.length === 3 && groups.some(g => g.length === 2), "the two orcs standi
       && /Stop and stare/.test(all) && !/KAP\./.test(all), "the planner shows its English text (no key shows through)");
   }
 
+  /* ---------------- The guide: this module's chapter of the family's manual ---------------- */
+  {
+    const {readdirSync, existsSync} = await import("node:fs");
+    const {CHAPTER, SECTIONS, TAB_SECTIONS} = await imp("manual.js");
+    const read = f => readFileSync(ROOT + f, "utf8");
+    const flat = (o, pre = "") => Object.entries(o).flatMap(([k, v]) => (typeof v === "string" ? [[pre + k, v]] : flat(v, `${pre}${k}.`)));
+    const strings = new Map(flat(LANG));
+    const ids = new Set(SECTIONS.map(s => s.id));
+    // Registered with the hub's guide in kostisFlyingPaths.register (a hub without the guide is passed over)
+    const chapters = [];
+    const tools = {};
+    Hooks.callAll("kostisFlyingPaths.register", {registerSubmodule: () => {}, registerTool: t => { tools[t.name] = t; }, manual: {register: c => chapters.push(c)}});
+    const ours = chapters.filter(c => c.module === MOD);
+    ok(ours.length === 1 && (ours[0] === CHAPTER) && strings.has(CHAPTER.title) && /^fa-/.test(CHAPTER.icon) && Number.isFinite(CHAPTER.order),
+      "the module registers its chapter of the guide (title, icon, order) in kostisFlyingPaths.register");
+    let threw = null;
+    try { Hooks.callAll("kostisFlyingPaths.register", {registerSubmodule: () => {}, registerTool: () => {}}); } catch(err) { threw = err; }
+    ok(!threw, "a hub without the guide (older than 1.4.1) is no trouble");
+    ok((SECTIONS.length >= 12) && (SECTIONS.length <= 20) && (ids.size === SECTIONS.length) && SECTIONS.every(s => /^[a-z][a-z0-9-]*$/.test(s.id)),
+      `the chapter has ${SECTIONS.length} sections, each with its own id`);
+    // Every section's page is there, and every page is a section
+    const pages = readdirSync(ROOT + "manual/en").filter(f => f.endsWith(".html"));
+    const noFile = SECTIONS.filter(s => !s.file || !existsSync(ROOT + "manual/en/" + s.file)).map(s => s.id);
+    const orphans = pages.filter(f => !SECTIONS.some(s => s.file === f));
+    ok(!noFile.length && !orphans.length, `every section has its page in manual/en, and every page is a section${noFile.length ? `; missing: ${noFile.join(", ")}` : ""}${orphans.length ? `; not a section: ${orphans.join(", ")}` : ""}`);
+    const noTitle = SECTIONS.filter(s => !/^KAP\.Manual\./.test(s.title) || !strings.has(s.title)).map(s => s.id);
+    ok(!noTitle.length && strings.has("KAP.Manual.Open") && strings.has("KAP.Manual.OpenHint"),
+      `section titles (and the Guide button) are KAP.Manual keys in lang/en.json${noTitle.length ? `; not: ${noTitle.join(", ")}` : ""}`);
+    // Links go to sections that exist: this chapter's, the hub's (its ids read off its own registration), or the
+    // other members' chapters (their section ids aren't fixed: chapter links only)
+    const hubSrc = readFileSync(MODS + "kostis-flying-paths/scripts/hub.js", "utf8");
+    const from = hubSrc.indexOf("Manual.register({");
+    const hubIds = new Set([...hubSrc.slice(from, hubSrc.indexOf("]", from)).matchAll(/\{id: "([^"]+)"/g)].map(m => m[1]));
+    ok(["start", "controls", "undo", "permissions", "launcher", "settings", "trouble"].every(id => hubIds.has(id)), `(the hub's chapter has the sections linked to: ${[...hubIds].join(", ")})`);
+    const CHAPTER_ONLY = new Set(["kostis-actual-animator", "kostis-particle-effects"]);
+    const badLinks = [];
+    let links = 0;
+    const VOID = new Set(["br", "hr", "img", "input", "wbr"]);
+    const malformed = [];
+    for ( const s of SECTIONS ) {
+      const html = read("manual/en/" + s.file);
+      for ( const a of html.matchAll(/<a\b([^>]*)>/g) ) {
+        links++;
+        const target = /data-manual="([^"]*)"/.exec(a[1])?.[1];
+        const [mod, sec] = (target ?? "").split("#");
+        const good = (mod === MOD) ? ids.has(sec)
+          : (mod === "kostis-flying-paths") ? (!sec || hubIds.has(sec))
+            : CHAPTER_ONLY.has(mod) && (sec === undefined);
+        if ( !target || !good || /\shref=/.test(a[1]) ) badLinks.push(`${s.file}: ${a[0]}`);
+      }
+      // Well-formed: tags close in order, attributes quoted, no stray < > or &, no paragraph holding a block, no
+      // headings above <h3> (the window shows the title), no scripts
+      const stack = [];
+      let fine = true;
+      for ( const m of html.matchAll(/<(\/?)([a-zA-Z][a-zA-Z0-9]*)\b([^<>]*?)(\/?)>/g) ) {
+        const tag = m[2].toLowerCase();
+        if ( !m[1] && /=(?!")/.test(m[3].replace(/="[^"]*"/g, "")) ) fine = false;
+        if ( VOID.has(tag) || m[4] ) continue;
+        if ( !m[1] ) stack.push(tag);
+        else if ( stack.pop() !== tag ) fine = false;
+      }
+      const rest = html.replace(/<\/?[a-zA-Z][a-zA-Z0-9]*\b[^<>]*>/g, "");
+      if ( stack.length || /[<>]/.test(rest) || /&(?![a-z]+;|#\d+;)/.test(html) ) fine = false;
+      if ( /<p\b[^>]*>(?:(?!<\/p>)[\s\S])*<(?:p|ul|ol|table|h\d|div|pre)\b/.test(html) ) fine = false;
+      if ( /<(?:h1|h2|script|style|iframe)\b/i.test(html) || !/<p\b/.test(html) ) fine = false;
+      if ( !fine ) malformed.push(s.file);
+    }
+    ok(links > 20 && !badLinks.length, `every link in the pages opens a section that exists (${links} links${badLinks.length ? `; bad: ${badLinks.slice(0, 4).join("; ")}` : ""})`);
+    ok(!malformed.length, `the pages are well-formed HTML fragments${malformed.length ? `: ${malformed.join(", ")}` : ""}`);
+    // Each section is reached from the planner, a tool or another page (none is left unlinked)
+    const linked = new Set([...SECTIONS.flatMap(s => [...read("manual/en/" + s.file).matchAll(/data-manual="kostis-auto-patrol#([^"]+)"/g)].map(m => m[1])),
+      ...Object.values(TAB_SECTIONS), ...Object.values(tools).map(t => t.manual?.section)]);
+    const unlinked = SECTIONS.filter(s => (s.id !== SECTIONS[0].id) && !linked.has(s.id)).map(s => s.id);
+    ok(!unlinked.length, `every section is linked from somewhere${unlinked.length ? `; not: ${unlinked.join(", ")}` : ""}`);
+
+    // The planner's Guide button opens the guide at the section for the tab in front
+    const {PatrolPlanner} = await imp("planner.js");
+    const tplG = Handlebars.compile(read("templates/planner.hbs"));
+    const opened = [];
+    hubApi.manual = {register: () => {}, open: o => { opened.push(o); return {}; }};
+    const pl = new PatrolPlanner();
+    pl.render = function() { return this; };
+    const want = {scan: "scanning", patrols: "patrols", behaviour: "behaviour"};
+    let right = true;
+    let shown = true;
+    for ( const tab of ["scan", "patrols", "behaviour"] ) {
+      PatrolPlanner.DEFAULT_OPTIONS.actions.switchTab.call(pl, {}, {dataset: {tab}});
+      const html = tplG(await pl._prepareContext({}));
+      if ( !/<button[^>]*data-action="manual"[^>]*data-tooltip="How this tab works[^"]*"[^>]*>[\s\S]*?Guide<\/button>/.test(html) ) shown = false;
+      // (Next to Undo, in the planner's header)
+      if ( !/data-action="undo"[^]*?<\/button>\s*<button[^>]*data-action="manual"[^]*?<\/nav>/.test(html) ) shown = false;
+      await PatrolPlanner.DEFAULT_OPTIONS.actions.manual.call(pl, {}, {dataset: {}});
+      const o = opened.at(-1);
+      if ( !o || (o.module !== MOD) || (o.section !== want[tab]) || (TAB_SECTIONS[tab] !== want[tab]) || !ids.has(o.section) ) right = false;
+    }
+    ok(shown, "the planner has a Guide button next to Undo, on every tab");
+    ok(right && (opened.length === 3), `it opens the guide at the section for the tab in front (${opened.map(o => o.section).join(", ")})`);
+    delete hubApi.manual;
+    const without = tplG(await pl._prepareContext({}));
+    ok(!/data-action="manual"/.test(without), "without the hub's guide (an older hub) there is no Guide button");
+    let pressed = null;
+    try { PatrolPlanner.DEFAULT_OPTIONS.actions.manual.call(pl, {}, {dataset: {}}); } catch(err) { pressed = err; }
+    ok(!pressed, "(and nothing breaks if it is pressed anyway)");
+
+    // The brushes (and the planner's tool) say where the guide explains them: the ? in their tool guide opens it
+    const refs = ["kapFloor", "kapWall", "kapErase"].map(n => tools[n]?.manual);
+    ok(refs.every(r => r && (r.module === MOD) && (r.section === "hints")), "each hint brush's guide ? opens the section on hint brushes");
+    ok((tools.kapPlanner?.manual?.module === MOD) && ids.has(tools.kapPlanner.manual.section), "the planner's tool has its section too");
+  }
+
   // Removing
   const removed = await KAP.remove();
   ok(removed === 3 && !Object.keys(scene.flags[MOD].patrols ?? {}).length && ![...anims.values()].some(a => /Patrol/.test(a.name)), "removing patrols deletes their animations and records");

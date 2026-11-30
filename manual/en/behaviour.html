@@ -1,0 +1,42 @@
+<p>Patrolling NPCs keep watch. Several times a second, each one looks for player characters in front of it, and reacts when it spots one.</p>
+<h3>What an NPC can see</h3>
+<ul>
+  <li>A <strong>cone</strong> in the direction it faces, as wide as its patrol's field of view (140° at first), out to its <strong>sight range</strong> (8 squares at first). The animator turns NPCs to face where they walk; guards sway to look left and right.</li>
+  <li>A real <strong>line of sight</strong> through your walls: walls that block sight, closed doors, one-way walls and windows count, open doors don't.</li>
+  <li>Only <strong>player characters</strong>: tokens a player owns, not hidden, and not particles of Kostis's Particle Effects.</li>
+  <li>Only intruders on <strong>its own level</strong>, through that level's walls, at their elevations.</li>
+</ul>
+<p>The nearest player character it can see is the one it reacts to. Who sees what is worked out on the active GM's client.</p>
+<h3>When it spots someone</h3>
+<table>
+  <tr><th>Response</th><th>What it does</th></tr>
+  <tr><td>Stop and stare</td><td>Stops, turns to face the intruder and stays alert, turning again (at most once a second) as they move.</td></tr>
+  <tr><td>Chase</td><td>Runs after the intruder along a walkable route and stops a square short, re-routing as they move. If there is no way to them (or the scene has no scan to route on), it stops and stares instead.</td></tr>
+  <tr><td>Raise the alarm</td><td>Stops and stares, and other patrolling NPCs within the alarm radius (12 squares at first) on the same level come to look at the spot.</td></tr>
+  <tr><td>Ignore intruders</td><td>Carries on.</td></tr>
+</table>
+<p>Choose the response before generating (<strong>When they spot someone</strong> on the Patrols tab), or change it afterwards on each patrol's row.</p>
+<h3>What you see</h3>
+<ul>
+  <li>A red <strong>!</strong> floats above the NPC, and a yellow <strong>?</strong> above each NPC coming to look after an alarm (on the active GM's map, when it shows that scene).</li>
+  <li>A whisper to the GMs: <em>Goblin spotted Valeros!</em> (the <strong>Tell me</strong> option).</li>
+  <li>Optionally the game pauses (the <strong>Pause the game</strong> option): the NPC turns to look, and a chase starts when you resume. See <a data-manual="kostis-auto-patrol#combat">Combat and pausing</a>.</li>
+</ul>
+<h3>Coming to look</h3>
+<p>NPCs called by an alarm walk to the spot (a little faster than they patrol) and stop short of it. If they spot someone on the way, they react as their own patrol does. If not, they stay alert for a while, then walk back.</p>
+<h3>Walking home</h3>
+<p>Once the intruder has been out of sight for <strong>Stay alert for</strong> seconds (12 at first), the NPC walks back to the start of its route, around walls, and carries on patrolling.</p>
+<p>If it can't find a way back (a door was shut behind it, say), it stays where it is, never walking through a wall, and you get a warning once. It tries again every few seconds, so opening the door is enough.</p>
+<h3>The Behaviour tab</h3>
+<table>
+  <tr><th>Option</th><th>What it does</th></tr>
+  <tr><td>Keep watch</td><td>Patrols notice player characters. Off: they just walk.</td></tr>
+  <tr><td>Stay alert for (s)</td><td>How long an NPC stays alert after losing sight of an intruder (2 to 120 seconds).</td></tr>
+  <tr><td>Chase speed ×</td><td>How much faster than their patrol pace NPCs chase (1 to 5).</td></tr>
+  <tr><td>Alarm reaches (sq)</td><td>How close a patrol must be to one that raises the alarm to come and look (1 to 60 squares).</td></tr>
+  <tr><td>Tell me</td><td>Whisper the GMs who spotted whom.</td></tr>
+  <tr><td>Pause the game</td><td>Pause the game when someone is spotted.</td></tr>
+  <tr><td>In combat</td><td>Patrols stop while there is combat, and walk back to their routes afterwards.</td></tr>
+</table>
+<p>These are world settings, the same as in <a data-manual="kostis-auto-patrol#settings">Configure Settings</a>. The tab also says which scenes are watched, and names scenes with patrols that have not been scanned yet (see <a data-manual="kostis-auto-patrol#scenes">Several scenes and levels</a>).</p>
+<p class="tip">A stopped patrol doesn't keep watch. Neither does anyone while there is combat on the scene (with <em>In combat</em> on) or while the game is paused.</p>

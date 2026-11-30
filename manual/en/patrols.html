@@ -1,0 +1,44 @@
+<p>The planner's <strong>Patrols</strong> tab turns NPCs into patrols. Each patrol is one Kostis's Actual Animator animation, for one NPC or for a squad. If the map hasn't been scanned yet, generating scans it first.</p>
+<h3>Who patrols</h3>
+<ul>
+  <li>Tick <strong>Hostile</strong>, <strong>Neutral</strong> and/or <strong>Friendly</strong>: the list shows the NPCs of those kinds on the level you are viewing, and the ones already patrolling.</li>
+  <li>Player characters (tokens a player owns) never patrol. Neither do particles of Kostis's Particle Effects or the animator's copies.</li>
+  <li>Each NPC has a dropdown: <strong>Automatic</strong>, a routine, or <strong>No patrol</strong> to leave it out.</li>
+</ul>
+<h3>The routines</h3>
+<table>
+  <tr><th>Routine</th><th>What they do</th><th>Automatic picks it when</th></tr>
+  <tr><td>Rounds (visit nearby rooms)</td><td>The middle of their room, then the two nearest neighbouring rooms, pausing in each</td><td>The room has neighbours and isn't big</td></tr>
+  <tr><td>Walk the room's edge</td><td>A loop round the room, a step in from the walls, with an occasional pause</td><td>A big room</td></tr>
+  <tr><td>Pace back and forth</td><td>Up and down the length of a corridor or long hall, pausing at each end</td><td>A long, thin room</td></tr>
+  <tr><td>Guard post (stand watch)</td><td>Stand still, looking left and right</td><td>Standing in or near a doorway</td></tr>
+  <tr><td>Wander nearby</td><td>A meandering loop between a few spots within about five squares</td><td>Otherwise</td></tr>
+  <tr><td>Stay put, look around</td><td>Don't move, just look around</td><td>A tiny space</td></tr>
+</table>
+<p>Automatic looks at the place each NPC stands in, in this order: a tiny space, a long thin room, a doorway, a room with neighbours, a big room, and otherwise wander. Each routine starts and ends where the NPC stands, so it never cuts across the map to reach its route. An NPC standing in the same place on the same map gets the same route each time you generate.</p>
+<h3>The other choices</h3>
+<table>
+  <tr><th>Choice</th><th>What it does</th></tr>
+  <tr><td>Default routine</td><td>For every NPC left on Automatic in its own dropdown.</td></tr>
+  <tr><td>Speed ×</td><td>A multiplier on each NPC's own walking speed (0.25 to 3). See <a data-manual="kostis-auto-patrol#speed">How fast NPCs walk</a>.</td></tr>
+  <tr><td>Group NPCs closer than (squares)</td><td>NPCs standing this close together form a <strong>squad</strong>: they share one route and walk it in file, a moment apart, at the pace of the slowest. 0 keeps everyone apart. At first 1.6.</td></tr>
+  <tr><td>When they spot someone</td><td><em>Stop and stare</em>, <em>Chase</em>, <em>Raise the alarm</em> or <em>Ignore intruders</em>. See <a data-manual="kostis-auto-patrol#behaviour">Keeping watch</a>.</td></tr>
+  <tr><td>Sight range (sq)</td><td>How far they see, in squares (1 to 60, at first 8).</td></tr>
+  <tr><td>Field of view (°)</td><td>How wide their cone of vision is (10 to 360, at first 140).</td></tr>
+</table>
+<h3>Generate</h3>
+<ul>
+  <li><i class="fa-solid fa-wand-magic-sparkles"></i> <strong>Generate patrols</strong>: every NPC in the list that isn't set to <em>No patrol</em>.</li>
+  <li><i class="fa-solid fa-hand-pointer"></i> <strong>Selected</strong>: only the tokens you selected (the hub remembers your selection, even though Foundry lets go of it when you switch to its controls).</li>
+</ul>
+<p>The patrols start at once. An NPC that already had a patrol gets a new one in its place; undoing brings the old one back. NPCs on other levels than the one you are viewing are left out: switch to their level and generate there.</p>
+<h3>Routes</h3>
+<p>Every leg of a route goes <strong>around walls</strong>: it is searched on the navigation grid, keeping to the middle of corridors, then straightened where the way is clear and curved by the animator. Where a curve would clip a wall, that corner is made sharp again. Routes respect every wall that blocks movement and every closed door.</p>
+<h3>Patrols on this scene</h3>
+<p>Below the Generate buttons, the patrols of the scene are listed, each with its routine's icon and colour and how many NPCs walk it. On each row you can change what they do when they spot someone and their sight range, or remove that patrol (<i class="fa-solid fa-trash"></i>).</p>
+<ul>
+  <li><i class="fa-solid fa-play"></i> <strong>Start all</strong>: any NPC that has wandered off its route walks back to it first (around walls, scanning the map if needed), then carries on.</li>
+  <li><i class="fa-solid fa-stop"></i> <strong>Stop all</strong>: everyone freezes where they stand. Stopped patrols stay stopped: their NPCs don't react to intruders or set off again (not even after combat) until you start them.</li>
+  <li><i class="fa-solid fa-trash"></i> <strong>Remove all</strong>: deletes every patrol on the scene (it asks first). Their NPCs stop any chase or walk back they were on.</li>
+</ul>
+<p class="tip">Patrols are ordinary animator animations named <em>Patrol: …</em> (<em>Patrol: Goblin +2</em> for a squad of three). Open one in the animator to fine-tune it by hand. See <a data-manual="kostis-auto-patrol#family">With the other modules</a>.</p>

@@ -1,0 +1,31 @@
+<p>Patrols don't need you to be looking at them. They keep watch wherever the players are.</p>
+<h3>Which scenes are watched</h3>
+<ul>
+  <li><strong>Every scene a player is viewing</strong>, and the one the active GM is viewing. NPCs there notice player characters, chase, raise the alarm, turn to look, are routed around closed doors and walk back to their routes.</li>
+  <li>A scene <strong>nobody is on</strong> is left alone: its patrols keep walking their routes, but nobody notices anyone. When someone is back, walks left there half-done are tidied up (their NPCs head back to their routes) and closed doors are routed around.</li>
+</ul>
+<p>The planner's Behaviour tab says this too.</p>
+<h3>Scenes you aren't viewing</h3>
+<p>Only the map on your canvas can be scanned, so each scan keeps the floor it found with the scene (a big one in a file in the hub's storage, see <a data-manual="kostis-flying-paths#settings">where the hub saves files</a>). On a watched scene you aren't viewing:</p>
+<ul>
+  <li>sight is tested against the scene's walls (doors, levels, one-way walls, windows),</li>
+  <li>routes run on that kept floor and on the scene's walls and doors as they are now,</li>
+  <li>NPCs are where the animator is walking them.</li>
+</ul>
+<h3>Scenes never scanned</h3>
+<p>A scene that was never scanned, or whose map, floor tiles, hints or scan options changed since its last scan, has no floor to route on. Its patrols still walk and keep watch, but:</p>
+<ul>
+  <li>an NPC that would chase stops and stares instead, and one called by an alarm looks towards the spot instead of walking there;</li>
+  <li>an NPC walks back along its own route (from a point of it close by). If none is in reach, it waits and you get a warning naming the scene.</li>
+</ul>
+<p>The Behaviour tab names those scenes (and levels). <strong>Open each once</strong>: it is scanned the way it was last scanned, and its floor kept. Scanning it yourself from the planner does the same.</p>
+<h3>Levels</h3>
+<ul>
+  <li>Each level of a scene is scanned on its own (the level you are viewing: its background and its floor tiles), and its floor and scan options are kept with the scene.</li>
+  <li>A patrol is routed, re-routed and watched with the map and walls of its own level, whether that level is viewed or not.</li>
+  <li>Generating makes patrols for NPCs on the level you are viewing; switch levels to generate for the others.</li>
+  <li>NPCs only spot intruders on their own level. Switching levels doesn't interrupt chases or walks back.</li>
+</ul>
+<h3>Several GMs</h3>
+<p>The <strong>active GM</strong>'s client looks after patrol NPCs: it watches, chases and walks them back. Another GM's <strong>Start</strong>, <strong>Stop</strong> and <strong>Remove</strong> are carried out there, through the hub. When the active GM leaves, the next one takes over, tidying up walks that were left half-done. Scanning, painting hints and generating work from any GM's planner.</p>
+<p class="tip">A player alone on a scene still has its patrols watched, as long as a GM is logged in: the work is done on the active GM's client.</p>

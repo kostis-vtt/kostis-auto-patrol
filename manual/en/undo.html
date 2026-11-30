@@ -1,0 +1,26 @@
+<p>This module's changes go into the family's one undo history (see <a data-manual="kostis-flying-paths#undo">Undo and History</a> in the hub's chapter).</p>
+<h3>Undo with the mouse or a key</h3>
+<ul>
+  <li>The <i class="fa-solid fa-rotate-left"></i> <strong>Undo</strong> button at the top of the planner, or in a brush's guide. Hover it to see what it will undo.</li>
+  <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> on the Kostis's Flying Paths controls.</li>
+  <li>The hub's <i class="fa-solid fa-clock-rotate-left"></i> <strong>History</strong> window: every step on this scene, newest first; click one to undo back to it.</li>
+</ul>
+<h3>What can be undone</h3>
+<table>
+  <tr><th>Step</th><th>Undoing it</th></tr>
+  <tr><td>Paint floor hint, Paint wall hint, Erase hints</td><td>Puts the hints back as they were. Quick clicks in a row with the same brush are one step.</td></tr>
+  <tr><td>Clear hints</td><td>Brings every hint back.</td></tr>
+  <tr><td>Create walls</td><td>Deletes the walls it created (the ones still there).</td></tr>
+  <tr><td>Remove generated walls</td><td>Puts them back.</td></tr>
+  <tr><td>Generate patrols</td><td>Removes the new patrols, and brings back any patrols they replaced, already patrolling.</td></tr>
+  <tr><td>Remove patrols</td><td>Brings them back, and sets going again the ones that were walking.</td></tr>
+</table>
+<p>Undo only puts the hints back: press <strong>Scan again</strong> to see the scan with them.</p>
+<h3>What isn't a step</h3>
+<ul>
+  <li>Scanning, and the scan settings.</li>
+  <li>Starting and stopping patrols, and changing a patrol's response or sight range.</li>
+  <li>What NPCs do on their own: chases, walks back, turning to look.</li>
+  <li>The Behaviour tab's options (they are settings).</li>
+</ul>
+<p class="tip">Removing a patrol (or undoing its generation) also ends any chase or walk back its NPCs were on.</p>

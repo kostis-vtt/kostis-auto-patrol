@@ -1,0 +1,19 @@
+<p>Patrols follow the walls as they are now. When a door closes across a route, or any wall that blocks movement appears across it, that patrol is routed around it on its own.</p>
+<h3>What happens when a door closes</h3>
+<ul>
+  <li>The patrol keeps the places its route visits, and each leg between them is routed again around the closed door.</li>
+  <li>Places its NPCs can no longer reach (a room behind the door) are left out for now.</li>
+  <li>An NPC shut in with nowhere to go stands watch where it is.</li>
+  <li>When the door opens again (or the wall goes), the old route comes back.</li>
+</ul>
+<p>NPCs that are chasing someone, coming to look or walking home are routed with the walls as they are at that moment too. One that finds no way back waits and tries again every few seconds (see <a data-manual="kostis-auto-patrol#behaviour">Walking home</a>).</p>
+<h3>Which wall changes count</h3>
+<ul>
+  <li>Creating, moving or deleting a wall that blocks movement, opening or closing a door, and changing a wall's movement or which levels it is on.</li>
+  <li>Changes that don't touch movement (a wall's sight, light or sound, a wall that only blocks sight) leave routes alone. They still change what NPCs can see.</li>
+  <li>Many walls changing at once (creating the scan's walls, say) are handled together.</li>
+</ul>
+<p>This works after a reload, a scene or level switch, or another GM's scan: when it needs to, the map is scanned again the same way it was last scanned (see <a data-manual="kostis-auto-patrol#scanning">Scanning the map</a>). On scenes you aren't viewing, it uses the floor kept with the scene (see <a data-manual="kostis-auto-patrol#scenes">Several scenes and levels</a>).</p>
+<h3>Locked and secret doors</h3>
+<p>A door lets patrols through only while it is open. Closed and locked doors, secret doors included, block them like a wall.</p>
+<p class="tip">To keep a patrol out of a room, close its door: the patrol leaves that room out until the door opens again. To change a route for good, generate the patrol again, or edit it in the animator.</p>

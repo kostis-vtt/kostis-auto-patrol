@@ -1,0 +1,45 @@
+<p>A scan looks at the map art the way you would and works out where creatures can walk. Press <strong>Scan the map</strong> on the planner's Map tab (it becomes <strong>Scan again</strong> once there is a scan). A scan reads the level you are viewing: its background and the floor tiles on it. Roofs and other overhead tiles, and hidden tiles, are left out.</p>
+<h3>What a scan does</h3>
+<ol>
+  <li>It samples the map a few times per grid square (the <em>Detail</em> slider) and sorts the colours it sees into <strong>materials</strong>: stone floor, planks, walls, water, the black void outside the map.</li>
+  <li>It picks the floor: wherever a visible token stands is floor. With no tokens, the largest material that is neither very dark nor almost white is. Very dark material is wall. Materials close in colour to the floor are floor too (a chequered floor has two tile colours).</li>
+  <li>It cleans up the result as an image editor would: strong lines are cut, plank and grout lines closed, specks removed, small blots filled, and floor patches too small to matter (and with no token on them) dropped.</li>
+  <li>It traces the floor's outline into straight <strong>proposed walls</strong>, leaving out any that a wall already on the scene covers.</li>
+  <li>It builds a fine navigation grid (two cells per square) from the floor and the scene's walls, and splits the walkable area into <strong>rooms</strong> and <strong>corridors</strong> joined by <strong>doorways</strong>.</li>
+</ol>
+<p>When it is done, a message says how much of the map is floor, how many walls it proposes and how many rooms it found.</p>
+<h3>What the Map tab shows</h3>
+<ul>
+  <li>Four numbers: the share of the map that is <strong>floor</strong>, and how many <strong>rooms</strong>, <strong>doorways</strong> and <strong>new walls</strong> it found.</li>
+  <li><strong>Materials found</strong>: a swatch of each colour, whether it counts as <em>floor</em> or <em>blocked</em>, and its share of the map. Hover one to see why: <em>tokens stand on it</em>, <em>largest material</em>, <em>close to the floor's colour</em>, <em>painted as floor</em>, <em>painted as wall</em>, <em>too dark</em> or <em>not floor-like</em>.</li>
+</ul>
+<h3>What the map shows</h3>
+<p>While the planner is open (or a hint brush is in use), the map shows what the scan found. Tick or untick each under <strong>Show on the map</strong>:</p>
+<table>
+  <tr><th>Layer</th><th>How it looks</th></tr>
+  <tr><td>Floor</td><td>A green tint on floor, a red tint on everything else.</td></tr>
+  <tr><td>Rooms &amp; doorways</td><td>Each room in its own colour, a white dot on each doorway (off at first).</td></tr>
+  <tr><td>New walls</td><td>Yellow lines: the walls <strong>Create walls</strong> would make.</td></tr>
+  <tr><td>Patrol routes</td><td>A dashed line for each patrol, in its routine's colour, with a dot wherever it pauses; a ring for an NPC that stands watch.</td></tr>
+  <tr><td>Hints</td><td>Green dots where you painted floor, red squares where you painted wall.</td></tr>
+</table>
+<h3>Scan settings</h3>
+<p>The sliders change the <em>next</em> scan: press <strong>Scan again</strong> after moving them.</p>
+<table>
+  <tr><th>Setting</th><th>What it does</th><th>At first</th></tr>
+  <tr><td>Detail (samples per square)</td><td>How finely the map is read (6 to 16). More is sharper and slower. Very large maps are read more coarsely.</td><td>10</td></tr>
+  <tr><td>Floor colour tolerance</td><td>How different a colour may be from the floor's and still be floor (0 strict, 1 generous).</td><td>0.5</td></tr>
+  <tr><td>Darker than this is wall</td><td>Material darker than this is never floor (0.05 to 0.5). Raise it for maps with dark walls and mid-tone floors; lower it for dark floors.</td><td>0.22</td></tr>
+  <tr><td>Lines stronger than this are walls</td><td>Sharp lines in the art stronger than this cut the floor (0.3 to 1). Lower it when thin wall lines are missed; raise it when floor patterns get cut up.</td><td>0.7</td></tr>
+  <tr><td>Ignore floor patches under (squares)</td><td>Floor patches smaller than this are dropped, unless a token stands on one (0 to 10).</td><td>1.5</td></tr>
+  <tr><td>Map edges</td><td>Wall off floor that runs to the edge of the map.</td><td>on</td></tr>
+</table>
+<h3>Kept with the scene</h3>
+<ul>
+  <li>The options each level was scanned with are kept with the scene. After a reload, on another level, or when another GM scanned the map, it is scanned again the same way when it is needed: once a scene with running patrols is open and the browser has a moment, when a door closes, or when a patrol needs a route.</li>
+  <li>Those automatic scans don't move the planner's sliders, and another GM's scan doesn't reset sliders you are still changing.</li>
+  <li>The floor a scan found is kept with the scene too (a big one in a file in the hub's storage), so patrols can be routed on scenes you aren't viewing. See <a data-manual="kostis-auto-patrol#scenes">Several scenes and levels</a>.</li>
+</ul>
+<h3>Maps hosted on another website</h3>
+<p>A scan reads the map's pixels, and a map hosted elsewhere (a CDN, S3, The Forge's assets) may only be read if that website allows it (CORS). When Foundry loaded the image without asking, the scan loads it again, asking for permission. If the website still refuses, a message says so: allow your Foundry's address in that storage's CORS settings, or upload the map to your Foundry data folder, then scan again.</p>
+<p class="tip">Tokens are the scan's best clue. If a room comes out red, drop a token in it (or paint a floor hint) and scan again.</p>

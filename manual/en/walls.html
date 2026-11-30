@@ -1,0 +1,15 @@
+<p>A scan proposes walls along the outline of the floor it found. The yellow lines on the map are those walls; nothing is created until you say so.</p>
+<h3>Create walls</h3>
+<p>On the planner's Map tab, under <strong>Walls</strong>, press <strong>Create walls</strong> (the button shows how many). The scan's outline becomes straight wall segments that block movement, sight, light and sound. Walls that duplicate walls you already have are left out.</p>
+<ul>
+  <li>The line above the buttons says how many movement walls the scene has, and how many of them were generated.</li>
+  <li>Every generated wall is marked, so <strong>Remove generated walls</strong> takes them all away again without touching walls you drew yourself. If there is a scan, the map is scanned again afterwards.</li>
+  <li>Both can be undone. See <a data-manual="kostis-auto-patrol#undo">Undo and History</a>.</li>
+  <li>On a scene with several levels, the scan reads the level you are viewing, and the walls it creates belong to that level only.</li>
+</ul>
+<h3>Do you need them?</h3>
+<p>For <strong>routes</strong>, no: patrols are routed on the floor the scan found, which already stops at the edge of the walkable area, and on top of that they respect every wall that blocks movement, generated or drawn by hand, and every closed door.</p>
+<p>For <strong>sight</strong>, yes: an NPC's line of sight is tested against the scene's walls. On a map with no walls, a patrol sees straight through the walls painted on the map (out to its sight range). If your map has walls already, you don't need the generated ones.</p>
+<h3>Tidy them up by hand</h3>
+<p>Generated walls are ordinary Foundry walls: move, split, delete or turn them into doors with Foundry's wall tools. Draw a door where a doorway should open and close: patrols are re-routed when it does (see <a data-manual="kostis-auto-patrol#doors">Doors and re-routing</a>).</p>
+<p class="tip">Fix the floor first (hints, sliders, Scan again), then create walls: the proposal follows the floor.</p>

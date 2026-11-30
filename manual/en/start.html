@@ -1,0 +1,23 @@
+<p>Kostis's Auto-Patrol System reads your battle map, finds where you can walk, proposes walls, and gives your NPCs patrols that go around every wall. Patrolling NPCs keep watch with a cone of vision and a real line of sight, and stop and stare, chase or raise the alarm when they spot a player character.</p>
+<p>It needs the <strong>Kostis's Flying Paths</strong> hub and <strong>Kostis's Actual Animator</strong>: patrols are animator animations. Everything here is for the GM.</p>
+<h3>Your first patrol, step by step</h3>
+<ol>
+  <li>Open a scene with a battle map and put a few NPC tokens <strong>on the floor</strong>. Tokens help the scan: wherever one stands is floor. By default only <em>hostile</em> NPCs patrol.</li>
+  <li>Open the <strong>Patrol planner</strong>: the <i class="fa-solid fa-feather-pointed"></i> Kostis's Flying Paths controls on the left of the screen, then the <i class="fa-solid fa-person-military-pointing"></i> <em>Patrol planner</em> button. The hub's launcher (<em>Scan this map</em>, <em>Patrols</em>) opens it too.</li>
+  <li>On the <strong>Map</strong> tab, press <strong>Scan the map</strong>. A moment later the map is tinted: green where it found floor, red where it didn't, and yellow lines for the walls it proposes. See <a data-manual="kostis-auto-patrol#scanning">Scanning the map</a>.</li>
+  <li>Something wrong (a rug taken for a wall, a dark doorway left out)? Press <strong>Paint floor</strong> or <strong>Paint wall</strong>, click or drag over the spot, then <strong>Scan again</strong> from the guide at the bottom of the screen. See <a data-manual="kostis-auto-patrol#hints">Hint brushes</a>.</li>
+  <li>If the scene has no walls yet, press <strong>Create walls</strong>. Routes go around the floor's edge with or without them, but an NPC's line of sight is blocked by Foundry's walls only: without them it sees straight through the walls painted on the map. See <a data-manual="kostis-auto-patrol#walls">Walls from the scan</a>.</li>
+  <li>On the <strong>Patrols</strong> tab, tick who patrols (hostile, neutral, friendly), leave the routine on <strong>Automatic</strong> and press <strong>Generate patrols</strong>. The NPCs set off at once. See <a data-manual="kostis-auto-patrol#patrols">Generating patrols</a>.</li>
+  <li>What they do <strong>when they spot someone</strong> is chosen on the same tab before you generate (<em>Stop and stare</em> at first), and can be changed afterwards for each patrol in the list below. Walk a player character into an NPC's view to see it react. See <a data-manual="kostis-auto-patrol#behaviour">Keeping watch</a>.</li>
+</ol>
+<p class="tip">Every tab of the planner has a <i class="fa-solid fa-circle-question"></i> <strong>Guide</strong> button at its top right: it opens this guide at the section for that tab. The brushes' guides have a <i class="fa-solid fa-circle-question"></i> button too.</p>
+<h3>What happens next</h3>
+<ul>
+  <li>NPCs walk their routes at their own speed (read from their sheets), and squads walk in file.</li>
+  <li>A door that closes across a route sends the patrol around it; when it opens again, the old route comes back.</li>
+  <li>While there is combat on the scene, or the game is paused, patrols hold still.</li>
+  <li>Patrols are watched on every scene a player is viewing, and on the one you are viewing.</li>
+  <li><kbd>Ctrl</kbd>+<kbd>Z</kbd>, or the planner's <strong>Undo</strong> button, takes back hints, walls and patrols.</li>
+</ul>
+<p>Something not behaving? See <a data-manual="kostis-auto-patrol#trouble">When something doesn't work</a>. Writing macros? See <a data-manual="kostis-auto-patrol#api">For macro writers</a>.</p>
+<p>Everything can be done with the mouse. The only keys are shortcuts: <kbd>Ctrl</kbd>+<kbd>Z</kbd> (the Undo buttons do the same) and a keybinding you can set to open the planner.</p>

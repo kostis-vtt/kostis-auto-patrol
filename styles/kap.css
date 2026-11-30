@@ -10,6 +10,7 @@
 .kap-planner .kap-busy { margin-left: auto; padding-bottom: 6px; font-size: 11px; color: var(--kfp-accent-2); }
 .kap-planner .kap-undo { margin: 0 0 6px auto; }
 .kap-planner .kap-busy + .kap-undo { margin-left: 8px; }
+.kap-planner .kap-guide { margin: 0 0 6px 6px; }
 .kap-planner .kap-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 14px 16px; }
 .kap-planner .kap-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
 /* (The planner is always dark, so this dark band matches it) */

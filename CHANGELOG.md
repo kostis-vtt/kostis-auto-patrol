@@ -2,6 +2,16 @@
 
 The module got its own repository at version 1.2.1; the entries before it are summaries.
 
+## 1.3.1
+
+- The guide: this module's chapter of the family's searchable in-game guide (Kostis's Flying Paths 1.4.1 and later),
+  with 16 sections: your first patrol, the planner, scanning the map, hint brushes, walls, generating patrols, how
+  fast NPCs walk, keeping watch, doors and re-routing, several scenes, levels and GMs, combat and pausing, undo,
+  settings, the other modules, troubleshooting and the macro API. Pages are in `manual/en/` (a translation adds
+  `manual/<lang>/`), and their titles come from the language file.
+- The planner has a *Guide* button next to *Undo*: it opens the guide at the section for the tab in front. The ? in
+  the hint brushes' guide opens the section on hint brushes.
+
 ## 1.3.0
 
 - Patrols keep watch on every scene a player is viewing, not only the one the active GM is viewing: NPCs there

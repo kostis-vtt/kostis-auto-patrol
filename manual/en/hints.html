@@ -1,0 +1,36 @@
+<p>When the scan gets a spot wrong, paint over it with a hint and scan again. Hints are saved with the scene, so every later scan (yours, an automatic one, another GM's) uses them.</p>
+<h3>The three brushes</h3>
+<table>
+  <tr><th>Brush</th><th>What it tells the scan</th></tr>
+  <tr><td><i class="fa-solid fa-paintbrush"></i> Paint floor</td><td>This is floor. A rug, a pool of light, a dark doorway the scan left out.</td></tr>
+  <tr><td><i class="fa-solid fa-paint-roller"></i> Paint wall</td><td>This is not floor. A pillar, a table, water, a wall the scan walked through.</td></tr>
+  <tr><td><i class="fa-solid fa-eraser"></i> Erase hints</td><td>Take hints away.</td></tr>
+</table>
+<p>Pick one with the buttons under <strong>Fix mistakes</strong> on the planner's Map tab, or from the <i class="fa-solid fa-feather-pointed"></i> Kostis's Flying Paths controls. The planner closes so the whole map is free.</p>
+<h3>Painting with the mouse</h3>
+<table>
+  <tr><th>Do</th><th>Paint floor / Paint wall</th><th>Erase hints</th></tr>
+  <tr><td>Click</td><td>Paints a hint</td><td>Erases the hints under the pointer</td></tr>
+  <tr><td>Drag</td><td>Paints a line of hints (the stroke shows as you drag)</td><td>Erases the hints along the stroke</td></tr>
+  <tr><td>Right-click</td><td colspan="2">Erases the hints under the pointer</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td colspan="2">Undoes the last change (the guide's <strong>Undo</strong> button does the same)</td></tr>
+</table>
+<p>A floor hint takes away wall hints right next to it, and a wall hint takes away floor hints next to it, so you can paint over your own mistakes.</p>
+<h3>How hints change the scan</h3>
+<ul>
+  <li>The spot under each hint (about half a square across) is floor, or wall, whatever the art looks like.</li>
+  <li>The material under it follows: if your floor hints sit on a colour the scan had blocked, every patch of that colour becomes floor (and the other way round for wall hints). One hint on a rug can fix every rug of that colour.</li>
+</ul>
+<h3>The guide at the bottom of the screen</h3>
+<p>While a brush is in use, the family's tool guide says what each click does and how many floor and wall hints the scene has. Its buttons:</p>
+<ul>
+  <li><i class="fa-solid fa-satellite-dish"></i> <strong>Scan again</strong> (<strong>Scan the map</strong> before the first scan): reads the map again, with the hints.</li>
+  <li><i class="fa-solid fa-rotate-left"></i> <strong>Undo</strong>: hover it to see what it undoes.</li>
+  <li><i class="fa-solid fa-trash"></i> <strong>Clear hints</strong>: removes every hint on this scene (Undo brings them back).</li>
+  <li><i class="fa-solid fa-person-military-pointing"></i> <strong>Planner</strong>: opens the planner again, as you left it.</li>
+  <li>Checkboxes for what the map shows while you paint: <strong>Floor</strong>, <strong>New walls</strong>, <strong>Routes</strong>.</li>
+</ul>
+<p>The map overlay stays on while a brush is in use, with the planner closed. Putting the brush away (the guide's <strong>Done</strong>, or another tool) hides it.</p>
+<h3>One undo step for quick clicks</h3>
+<p>Clicks with the same brush in quick succession (within about a second and a half of each other) are merged into one undo step, so one <kbd>Ctrl</kbd>+<kbd>Z</kbd> takes back a burst of dabs. A drag is one step. See <a data-manual="kostis-auto-patrol#undo">Undo and History</a>.</p>
+<p class="tip">The planner's <strong>Clear all</strong> button (with the number of hints on it) does the same as the guide's <strong>Clear hints</strong>.</p>

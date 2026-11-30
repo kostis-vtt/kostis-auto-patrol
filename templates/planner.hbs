@@ -5,6 +5,7 @@
     {{/each}}
     {{#if busy}}<span class="kap-busy"><i class="fa-solid fa-spinner fa-spin" inert></i> {{localize "KAP.Planner.Working"}}</span>{{/if}}
     <button type="button" class="kfp-btn kfp-small kap-undo" data-action="undo" {{#unless undo}}disabled{{/unless}} data-tooltip="{{#if undo}}{{localize "KAP.Guide.UndoHint" label=undo}}{{else}}{{localize "KAP.Guide.NothingToUndo"}}{{/if}}"><i class="fa-solid fa-rotate-left" inert></i> {{localize "KAP.Guide.Undo"}}</button>
+    {{#if manual}}<button type="button" class="kfp-btn kfp-small kap-guide" data-action="manual" data-tooltip="{{localize "KAP.Manual.OpenHint"}}"><i class="fa-solid fa-circle-question" inert></i> {{localize "KAP.Manual.Open"}}</button>{{/if}}
   </nav>
 
   <div class="kap-scroll">

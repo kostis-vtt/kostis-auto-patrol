@@ -2,7 +2,7 @@
   "id": "kostis-auto-patrol",
   "title": "Kostis's Auto-Patrol System",
   "description": "Scans your battle map like a pair of eyes: finds the walkable floor from the art, proposes walls, splits the map into rooms and doorways and builds a navigation mesh. Then it generates patrols for your NPCs (rounds, perimeter walks, pacing, guard posts, wandering) that route around every wall, at each creature's own speed. Patrollers keep watch with a real field of view and line of sight, and stop and stare, chase or raise the alarm. Part of Kostis's Flying Paths.",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "authors": [
     {
       "name": "Kostis",
@@ -11,7 +11,7 @@
   ],
   "url": "https://github.com/kostis-vtt/kostis-auto-patrol",
   "manifest": "https://github.com/kostis-vtt/kostis-auto-patrol/releases/latest/download/module.json",
-  "download": "https://github.com/kostis-vtt/kostis-auto-patrol/releases/download/v1.3.0/module.zip",
+  "download": "https://github.com/kostis-vtt/kostis-auto-patrol/releases/download/v1.3.1/module.zip",
   "bugs": "https://github.com/kostis-vtt/kostis-auto-patrol/issues",
   "readme": "https://github.com/kostis-vtt/kostis-auto-patrol/blob/main/README.md",
   "changelog": "https://github.com/kostis-vtt/kostis-auto-patrol/blob/main/CHANGELOG.md",

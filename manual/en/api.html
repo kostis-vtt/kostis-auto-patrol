@@ -1,0 +1,47 @@
+<p>Everything the planner does can be done from a macro, through <code>KAP</code> (also <code>game.modules.get("kostis-auto-patrol").api</code>). Run these as a GM, on the scene you are viewing.</p>
+<h3>Scanning and walls</h3>
+<table>
+  <tr><th>Call</th><th>What it does</th></tr>
+  <tr><td><code>await KAP.scan(options)</code></td><td>Scans the viewed scene's level. Options override the scan settings: <code>samples</code>, <code>sensitivity</code>, <code>darkness</code>, <code>edgeCut</code>, <code>minIsland</code>, <code>includeEdges</code>. Resolves with the result: <code>vision</code> (the floor mask, its materials and floor share), <code>proposed</code> (walls as <code>[x0, y0, x1, y1]</code>), <code>nav</code> (the navigation grid) and <code>rooms</code>.</td></tr>
+  <tr><td><code>KAP.result</code></td><td>The viewed level's scan, or null.</td></tr>
+  <tr><td><code>await KAP.createWalls()</code></td><td>Creates the walls the scan proposes (scanning first if needed). Resolves with the walls made.</td></tr>
+  <tr><td><code>await KAP.removeGeneratedWalls()</code></td><td>Removes every generated wall. Resolves with how many.</td></tr>
+  <tr><td><code>KAP.route(from, to)</code></td><td>A walkable route between two points (<code>{x, y}</code> in scene pixels) as a list of points, or null. Needs a scan.</td></tr>
+</table>
+<h3>Patrols</h3>
+<table>
+  <tr><th>Call</th><th>What it does</th></tr>
+  <tr><td><code>await KAP.generate(tokens, options)</code></td><td>Patrols for these tokens (every hostile NPC on the scene when none are given). Resolves with the patrols made.</td></tr>
+  <tr><td><code>KAP.patrols()</code></td><td>The viewed scene's patrols: <code>animId</code>, <code>tokens</code>, <code>strategy</code>, <code>response</code>, <code>range</code>, <code>cone</code>, <code>name</code>, <code>active</code>, <code>exists</code>…</td></tr>
+  <tr><td><code>await KAP.start(animIds)</code></td><td>Starts patrols (all of them when none are given), walking NPCs back to their routes first.</td></tr>
+  <tr><td><code>await KAP.stop(animIds)</code></td><td>Stops patrols (all when none are given).</td></tr>
+  <tr><td><code>await KAP.remove(tokenIds)</code></td><td>Removes the patrols these tokens are in (all when none are given). Resolves with how many.</td></tr>
+  <tr><td><code>KAP.openPlanner({tab})</code></td><td>Opens the planner, on <code>"scan"</code> (the Map tab), <code>"patrols"</code> or <code>"behaviour"</code>.</td></tr>
+  <tr><td><code>KAP.STRATEGIES</code></td><td>The routines: <code>auto</code>, <code>rounds</code>, <code>perimeter</code>, <code>pace</code>, <code>guard</code>, <code>wander</code>, <code>stationary</code>.</td></tr>
+</table>
+<p>Options of <code>generate</code>:</p>
+<table>
+  <tr><th>Option</th><th>Meaning</th><th>Default</th></tr>
+  <tr><td><code>strategy</code></td><td>The routine, for every token without its own</td><td><code>"auto"</code></td></tr>
+  <tr><td><code>perToken</code></td><td><code>{tokenId: strategy}</code></td><td><code>{}</code></td></tr>
+  <tr><td><code>speed</code></td><td>Multiplier on each NPC's speed</td><td>1</td></tr>
+  <tr><td><code>response</code></td><td><code>"ignore"</code>, <code>"alert"</code> (stop and stare), <code>"chase"</code> or <code>"alarm"</code></td><td><code>"alert"</code></td></tr>
+  <tr><td><code>range</code></td><td>Sight range in squares</td><td>8</td></tr>
+  <tr><td><code>cone</code></td><td>Field of view in degrees</td><td>140</td></tr>
+  <tr><td><code>squad</code></td><td>NPCs this close (squares) share a route</td><td>1.6</td></tr>
+  <tr><td><code>start</code></td><td>Set them going at once</td><td><code>true</code></td></tr>
+</table>
+<h3>Examples</h3>
+<pre><code>await KAP.scan();                       // scan the viewed scene
+await KAP.createWalls();                // create the proposed walls
+await KAP.generate();                   // patrols for every hostile NPC
+await KAP.generate(canvas.tokens.controlled, {strategy: "pace", response: "chase", range: 10});
+await KAP.stop(); await KAP.start();
+KAP.route({x: 500, y: 500}, {x: 2400, y: 900});</code></pre>
+<h3>Hooks</h3>
+<table>
+  <tr><th>Hook</th><th>Called with</th></tr>
+  <tr><td><code>kostis-auto-patrol.scanned</code></td><td>The scan result, after a scan, and again when walls change and its navigation is rebuilt.</td></tr>
+  <tr><td><code>kostis-auto-patrol.generated</code></td><td>The scene and the patrols made.</td></tr>
+</table>
+<p class="tip">The hub's API (<code>KFP</code>) opens this guide: <code>KFP.manual.open({module: "kostis-auto-patrol", section: "behaviour"})</code>.</p>

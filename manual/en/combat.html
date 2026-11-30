@@ -1,0 +1,14 @@
+<h3>Combat</h3>
+<p>While there is combat on a scene, its patrols hold still and nobody reacts, whoever started the combat and on whichever client. Running walks (chases, walks back) end, and every patrol NPC stops where it stands.</p>
+<p>When the combat ends (or is deleted), NPCs walk back to their routes, around walls, and carry on. Patrols you had stopped yourself stay stopped. This is remembered on the scene, so it also works after a reload or a scene change.</p>
+<p>Turn it off with <strong>In combat</strong> on the planner's Behaviour tab (or <em>Patrols stop in combat</em> in the settings): patrols then keep walking and watching during combat.</p>
+<h3>Pausing the game</h3>
+<p>While the game is paused, patrolling NPCs stop where they are and nobody reacts or sets off. When it resumes, they carry on from where they stopped. The time an NPC stays alert doesn't run while the game is paused.</p>
+<ul>
+  <li>Walks that were about to start (a chase, a walk back) wait and set off when the game resumes.</li>
+  <li>NPCs you had paused yourself in the animator stay paused: only the ones paused for the game are let go.</li>
+  <li>This is remembered on the scene too: after a reload, NPCs held for a pause that ended meanwhile are let go.</li>
+</ul>
+<h3>Pause on a sighting</h3>
+<p>With <strong>Pause the game</strong> on (Behaviour tab, or <em>Pause the game on a sighting</em> in the settings), the game pauses for everyone the moment a patrol spots a player character. The NPC that spotted them turns to look; if its patrol chases, the chase starts when you resume.</p>
+<p class="tip">Good for stealth scenes: the pause gives you time to ask for a roll before the guard reacts.</p>

@@ -1,0 +1,23 @@
+<h3>Kostis's Actual Animator</h3>
+<p>The animator is required: it moves the NPCs, precisely and smoothly, along the generated routes. See its chapter, <a data-manual="kostis-actual-animator">Kostis's Actual Animator</a>.</p>
+<ul>
+  <li>Every patrol is an ordinary animator animation named <em>Patrol: …</em> (<em>Patrol: Goblin +2</em> for a squad of three). It loops, starts and ends where the NPC stood, and moves at the NPC's speed in squares.</li>
+  <li>Open it in the animator to see it or <strong>fine-tune it by hand</strong>: move a point, change a pause or the speed.</li>
+  <li>Chases, looks after an alarm and walks back are short animations too, named <em>Chase: …</em>, <em>Investigate: …</em> and <em>Back to route: …</em>. They come and go on their own; leave them be.</li>
+  <li>When a door closes across a route, the re-route is worked out from the places the patrol was generated to visit: hand edits to that route are replaced then. Generate again, or edit again, once you are happy with the doors.</li>
+  <li>NPCs you pause in the animator stay paused when the game resumes after a pause.</li>
+</ul>
+<h3>Kostis's Particle Effects</h3>
+<p>See its chapter, <a data-manual="kostis-particle-effects">Kostis's Particle Effects</a>.</p>
+<ul>
+  <li>Particle tokens never patrol, and a player's particles are never taken for intruders.</li>
+  <li>Particles that block like walls (obstacles), and effect walls that block movement, are walls like any other: patrols are routed around them. Because they can move every few moments, they rebuild the patrols' navigation at most once a second.</li>
+  <li>An effect wall that follows a patrol's own route (made on that patrol's animation) doesn't block patrols: routing around it would move the route, and the effect wall with it, again and again.</li>
+</ul>
+<h3>The hub</h3>
+<ul>
+  <li>The planner and the hint brushes are in the hub's <i class="fa-solid fa-feather-pointed"></i> Kostis's Flying Paths controls, and the brushes use its tool guide. See <a data-manual="kostis-flying-paths#controls">The controls and tool guides</a>.</li>
+  <li>The launcher opens the planner (<em>Open</em>, <em>Scan this map</em>, <em>Patrols</em>). See <a data-manual="kostis-flying-paths#launcher">The launcher</a>.</li>
+  <li>Undo and History are the hub's. See <a data-manual="kostis-flying-paths#undo">Undo and History</a>.</li>
+  <li>Big floors kept with a scene go in the hub's storage. See <a data-manual="kostis-flying-paths#settings">Settings and storage</a>.</li>
+</ul>

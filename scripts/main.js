@@ -11,6 +11,7 @@ import {PatrolPlanner} from "./planner.js";
 import {createWalls, removeGeneratedWalls} from "./walls.js";
 import {STRATEGIES} from "./patrols.js";
 import {Sight} from "./sight.js";
+import {CHAPTER, manualAt} from "./manual.js";
 
 const kfp = () => game.modules.get(HUB_ID)?.api ?? null;
 
@@ -160,6 +161,8 @@ function brushHelp(name) {
 }
 
 Hooks.once("kostisFlyingPaths.register", hub => {
+  // This module's chapter of the family's guide (a hub older than the guide has none)
+  hub.manual?.register?.(CHAPTER);
   hub.registerSubmodule({
     id: MODULE_ID,
     open: () => PatrolPlanner.open(),
@@ -182,13 +185,15 @@ Hooks.once("kostisFlyingPaths.register", hub => {
   const gm = () => game.user.isGM;
   hub.registerTool({
     name: "kapPlanner", submodule: MODULE_ID, order: 30, button: true, visible: gm,
-    title: "KAP.Tools.Planner", icon: "fa-solid fa-person-military-pointing",
+    title: "KAP.Tools.Planner", icon: "fa-solid fa-person-military-pointing", manual: manualAt("planner"),
     onChange: () => PatrolPlanner.open()
   });
   for ( const [name, b] of Object.entries(BRUSHES) ) {
     hub.registerTool({
       name, submodule: MODULE_ID, order: b.order, visible: gm, title: b.title, icon: b.icon,
       help: () => brushHelp(name),
+      // (The ? of the brush's guide opens the guide here)
+      manual: manualAt("hints"),
       canvas: {
         ...Hints.brush(b.kind, redraw, (points, kind, radius) => Overlay.stroke(points, kind, radius)),
         // The map overlay shows while a brush is in use (or the planner is open)

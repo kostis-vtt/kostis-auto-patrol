@@ -1,0 +1,55 @@
+<h3>The scan finds almost no floor, or far too much</h3>
+<ul>
+  <li>Put a token on the floor and scan again: wherever a token stands is floor, and it is the scan's best clue.</li>
+  <li>Look at <strong>Materials found</strong> on the Map tab and hover each one to see why it counts as floor or blocked.</li>
+  <li>A floor colour left out: raise <strong>Floor colour tolerance</strong>, or paint a floor hint on it. Too much floor: lower the tolerance, or paint wall hints.</li>
+  <li>Dark floor taken for wall: lower <strong>Darker than this is wall</strong>. Dark walls taken for floor: raise it.</li>
+</ul>
+<h3>Thin walls are walked through, or the floor is cut into pieces</h3>
+<ul>
+  <li>Thin wall lines missed: lower <strong>Lines stronger than this are walls</strong>, raise <strong>Detail</strong>, or paint wall hints along them.</li>
+  <li>Floor patterns (planks, tiles) cutting the floor up: raise <strong>Lines stronger than this are walls</strong>.</li>
+  <li>Small separate floor areas missing: lower <strong>Ignore floor patches under</strong>, or put a token there.</li>
+</ul>
+<p>See <a data-manual="kostis-auto-patrol#scanning">Scanning the map</a> and <a data-manual="kostis-auto-patrol#hints">Hint brushes</a>.</p>
+<h3>"The map image can't be read"</h3>
+<p>The map comes from another website (a CDN, S3, The Forge's assets) that doesn't allow reading it (CORS). Allow your Foundry's address in that storage's CORS settings, or upload the image to your Foundry data folder, then scan again.</p>
+<h3>Generate patrols is greyed out</h3>
+<p>Patrols are animator animations: enable <strong>Kostis's Actual Animator</strong> in Manage Modules. The Patrols tab says so at its top.</p>
+<h3>"No NPCs to patrol with these settings"</h3>
+<ul>
+  <li>Tick the right kinds under <strong>Who patrols</strong> (only hostile is ticked at first).</li>
+  <li>Tokens a player owns never patrol.</li>
+  <li>Only NPCs on the level you are viewing are listed.</li>
+  <li>Check no NPC is set to <em>No patrol</em> in its dropdown.</li>
+</ul>
+<h3>An NPC doesn't notice anyone</h3>
+<ul>
+  <li><strong>Keep watch</strong> is off, or the patrol's response is <em>Ignore intruders</em>.</li>
+  <li>The patrol is stopped (<strong>Start all</strong> sets it going).</li>
+  <li>There is combat on the scene, or the game is paused.</li>
+  <li>The player character is out of range, outside the cone, behind a wall, on another level, or hidden.</li>
+  <li>No player and no active GM is viewing that scene: patrols there walk without watching.</li>
+  <li>No GM is logged in: the watching is done on the active GM's client.</li>
+</ul>
+<h3>NPCs see through the walls of the map</h3>
+<p>Line of sight uses Foundry's walls. Press <strong>Create walls</strong> on the Map tab, or draw walls. See <a data-manual="kostis-auto-patrol#walls">Walls from the scan</a>.</p>
+<h3>"… can't find a way back to its route"</h3>
+<p>A door closed behind it, or a wall went up. It waits where it is and tries again every few seconds: open the door, or press <strong>Start all</strong> once the way is clear. If the message says the scene <em>has no scan to route on</em>, open that scene once (see <a data-manual="kostis-auto-patrol#scenes">Scenes never scanned</a>).</p>
+<h3>The Behaviour tab lists scenes as not scanned</h3>
+<p>Those scenes have patrols but no floor to route on away from the canvas (never scanned, or their map changed since). Open each once.</p>
+<h3>NPCs walk too fast or too slow</h3>
+<p>Speed comes from each creature's sheet and the scene's grid. See <a data-manual="kostis-auto-patrol#speed">How fast NPCs walk</a>, and use <strong>Speed ×</strong> before generating.</p>
+<h3>Patrols froze and don't start again</h3>
+<ul>
+  <li>After combat they walk back on their own, unless you had stopped them: press <strong>Start all</strong>.</li>
+  <li>An NPC you paused in the animator stays paused: resume it there.</li>
+</ul>
+<h3>The planner, the brushes or the Guide button are missing</h3>
+<ul>
+  <li>They are for GMs only.</li>
+  <li>The Guide button needs Kostis's Flying Paths 1.4.1 or later.</li>
+</ul>
+<p>For problems with the controls, undo or the hub itself, see <a data-manual="kostis-flying-paths#trouble">When something doesn't work</a> in the hub's chapter.</p>
+<h3>Reporting a problem or asking</h3>
+<p>The module's GitHub page has <strong>Issues</strong> (bugs, with a form) and <strong>Discussions</strong> (questions and ideas). Please give your Foundry, system and module versions, and what you did just before.</p>

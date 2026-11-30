@@ -253,6 +253,27 @@
         "Combat": "In combat",
         "CombatHint": "patrols stop, and walk back to their routes afterwards"
       }
+    },
+    "Manual": {
+      "Title": "Kostis's Auto-Patrol System",
+      "Open": "Guide",
+      "OpenHint": "How this tab works (the guide)",
+      "Start": "Your first patrol",
+      "Planner": "The patrol planner",
+      "Scanning": "Scanning the map",
+      "Hints": "Fixing the scan: hint brushes",
+      "Walls": "Walls from the scan",
+      "Patrols": "Generating patrols",
+      "Speed": "How fast NPCs walk",
+      "Behaviour": "Keeping watch: sight and reactions",
+      "Doors": "Doors and re-routing",
+      "Scenes": "Several scenes, levels and GMs",
+      "Combat": "Combat and pausing",
+      "Undo": "Undo and History",
+      "Settings": "Settings",
+      "Family": "With the other modules",
+      "Trouble": "When something doesn't work",
+      "Api": "For macro writers"
     }
   }
 }
